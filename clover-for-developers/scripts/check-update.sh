@@ -18,11 +18,13 @@ CHECK_INTERVAL_SECS=$((24 * 60 * 60))
 case "${1:-claude}" in
   codex)
     AGENT_CLI="codex"
+    SELF_UPDATE_VAR="CLOVER_CODEX_SELF_UPDATE"
     PLUGIN_MANIFEST="${CLAUDE_PLUGIN_ROOT}/.codex-plugin/plugin.json"
     DEFAULT_DATA_DIR="${CODEX_HOME:-${HOME}/.codex}/plugins/data/${PLUGIN_NAME}-${MARKETPLACE_NAME}"
     ;;
   *)
     AGENT_CLI="claude"
+    SELF_UPDATE_VAR="CLOVER_CLAUDE_SELF_UPDATE"
     PLUGIN_MANIFEST="${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json"
     DEFAULT_DATA_DIR="${HOME}/.claude/plugins/data/${PLUGIN_NAME}@${MARKETPLACE_NAME}"
     ;;
@@ -35,6 +37,14 @@ esac
 FULL_VERSION=$(grep -o '"version"[[:space:]]*:[[:space:]]*"[^"]*"' "$PLUGIN_MANIFEST" 2>/dev/null | head -1 | sed 's/.*"\([^"]*\)"$/\1/')
 case "$FULL_VERSION" in
   *-beta*|*-local*) exit 0 ;;
+esac
+
+# Off switch, checked before anything is written or fetched, with the same
+# variables and values as Kura's: CLOVER_SELF_UPDATE turns off every Clover
+# update, and the agent's own CLOVER_<AGENT>_SELF_UPDATE wins when set.
+# 0 (or false/off/no) turns the check off; anything else leaves it on.
+case "$(printf '%s' "${!SELF_UPDATE_VAR:-${CLOVER_SELF_UPDATE:-}}" | tr '[:upper:]' '[:lower:]')" in
+  0|false|off|no) exit 0 ;;
 esac
 
 # Throttle to one remote check per day. The stamp lives in the plugin data

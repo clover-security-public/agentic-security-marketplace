@@ -62,16 +62,23 @@ set_tree_version() {
 
 # Stub gh and curl: each copies $RELEASE_ASSET to where the real one would save
 # the download and logs its name, and fails when it is unset (or, for gh, when
-# GH_FAILS is set).
+# GH_FAILS is set; for curl, when CURL_STALLS is set, as a timed-out download).
 STUBS="$TEST_DIR/stubs"
 mkdir -p "$STUBS"
 cat > "$STUBS/curl" <<'EOF'
 #!/bin/sh
+echo "$*" >> "$STUB_LOG.curl-args"
 out=""
 while [ $# -gt 0 ]; do
   case "$1" in -o) out="$2"; shift 2 ;; *) shift ;; esac
 done
 [ -n "${RELEASE_ASSET:-}" ] && [ -n "$out" ] || exit 22
+if [ -n "${CURL_STALLS:-}" ]; then
+  # What curl leaves when --max-time cuts a download short: part of the file,
+  # and exit 28.
+  head -c 10 "$RELEASE_ASSET" > "$out"
+  exit 28
+fi
 cp "$RELEASE_ASSET" "$out" && echo curl >> "$STUB_LOG"
 EOF
 cat > "$STUBS/gh" <<'EOF'
@@ -91,6 +98,7 @@ chmod +x "$STUBS/curl" "$STUBS/gh"
 STUB_LOG="$TEST_DIR/stub.log"
 RELEASE_ASSET=""
 GH_FAILS=""
+CURL_STALLS=""
 
 # publish_release <version> <usage text> — a public tree that bundles no binary,
 # so setup falls back to the release asset, which the manifest verifies.
@@ -106,11 +114,11 @@ run_setup() {
   set +e
   case "$AGENT" in
     claude)
-      env PATH="$STUBS:$PATH" STUB_LOG="$STUB_LOG" RELEASE_ASSET="$RELEASE_ASSET" GH_FAILS="$GH_FAILS" \
+      env PATH="$STUBS:$PATH" STUB_LOG="$STUB_LOG" RELEASE_ASSET="$RELEASE_ASSET" GH_FAILS="$GH_FAILS" CURL_STALLS="$CURL_STALLS" \
         HOME="$TEST_DIR/home" CLAUDE_PLUGIN_ROOT="$TREE" CLAUDE_PLUGIN_DATA="$DATA" \
         bash "$TREE/claude/scripts/setup.sh" >/dev/null 2>&1 ;;
     devin)
-      env PATH="$STUBS:$PATH" STUB_LOG="$STUB_LOG" RELEASE_ASSET="$RELEASE_ASSET" GH_FAILS="$GH_FAILS" \
+      env PATH="$STUBS:$PATH" STUB_LOG="$STUB_LOG" RELEASE_ASSET="$RELEASE_ASSET" GH_FAILS="$GH_FAILS" CURL_STALLS="$CURL_STALLS" \
         HOME="$TEST_DIR/home" CLOVER_DEVIN_DATA="$DATA" \
         bash "$TREE/devin/scripts/setup.sh" >/dev/null 2>&1 ;;
   esac
@@ -205,15 +213,34 @@ for agent in claude devin; do
 
     publish_release "1.1.0" "$GATE v2"
     : > "$STUB_LOG"
+    : > "$STUB_LOG.curl-args"
     run_setup
     assert_swapped 'v2' "1.1.0" "$old_inode" "a release download via $via"
     [ "$(tail -n 1 "$STUB_LOG")" = "$via" ] || fail "the release download did not come through $via"
+    # A download that never finishes must not hold the session start: curl is
+    # bounded well inside the SessionStart hook's own timeout.
+    if [ "$via" = curl ]; then
+      curl_args="$(cat "$STUB_LOG.curl-args")"
+      case "$curl_args" in
+        *"--connect-timeout 3 --max-time 6 "*) ;;
+        *) fail "the release download via curl has no time limit: $curl_args" ;;
+      esac
+    fi
 
     publish_release "1.2.0" "$GATE v3"
     echo "tampered" >> "$RELEASE_ASSET"
     run_setup
     [ "$RC" != 0 ] || fail "a release download via $via failing its checksum deployed without complaint"
     assert_kept 'v2' "1.1.0" "a release download via $via failing its checksum"
+
+    if [ "$via" = curl ]; then
+      publish_release "1.3.0" "$GATE v4"
+      CURL_STALLS=1
+      run_setup
+      CURL_STALLS=""
+      [ "$RC" != 0 ] || fail "a timed-out curl download deployed without complaint"
+      assert_kept 'v2' "1.1.0" "a timed-out curl download"
+    fi
   done
   RELEASE_ASSET=""
   GH_FAILS=""

@@ -6,13 +6,13 @@
         "type": "command",
         "bash": "bash \"${COPILOT_PLUGIN_ROOT}/copilot/scripts/run-hook.sh\" setup",
         "powershell": "& \"$env:COPILOT_PLUGIN_ROOT\\copilot\\scripts\\clover-hook.cmd\" setup; exit 0",
-        "timeoutSec": 60
+        "timeoutSec": 10
       },
       {
         "type": "command",
         "bash": "bash \"${COPILOT_PLUGIN_ROOT}/copilot/scripts/run-hook.sh\" check-update",
         "powershell": "& \"$env:COPILOT_PLUGIN_ROOT\\copilot\\scripts\\clover-hook.cmd\" check-update; exit 0",
-        "timeoutSec": 30
+        "timeoutSec": 10
       }
     ],
     "userPromptSubmitted": [

@@ -6,7 +6,8 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/claude/scripts/setup.sh\"",
-            "shell": "bash"
+            "shell": "bash",
+            "timeout": 10
           },
           {
             "type": "command",

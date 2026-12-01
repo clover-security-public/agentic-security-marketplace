@@ -347,9 +347,9 @@ the binary downloads its own replacement, verifies it against the tree's
 fails open — the session always starts — and an install whose version cannot be
 read is never replaced.
 
-- **Public installs** update automatically from the public marketplace. To opt
-  out, set `"enabled": false` on the `SessionStart` entry in the installed
-  `hooks/clover.json` and update by rerunning the installer instead.
+- **Public installs** update automatically from the public marketplace. To turn
+  this off, set `CLOVER_SELF_UPDATE=0` (or `CLOVER_KIRO_SELF_UPDATE=0` for Kiro
+  alone) and update by rerunning the installer instead.
 - **Beta installs** cannot self-download (the beta repo is private): they update
   by rerunning the installer, or by pointing at an internal mirror with
   `CLOVER_UPDATE_MANIFEST_URL` / `CLOVER_UPDATE_TREE_URL`.
@@ -357,7 +357,7 @@ read is never replaced.
   path-rewritten at install time, so a new or changed trigger still needs a
   rerun of the installer.
 - Cursor runs the same refresh at `sessionStart`, **on by default**
-  (`CLOVER_CURSOR_SELF_UPDATE=0` opts a machine or fleet out). On Windows, which
+  (`CLOVER_SELF_UPDATE=0` opts a machine or fleet out). On Windows, which
   will not rename over a running executable, the live binary is renamed aside
   (`<binary>.replaced-<pid>-<nanos>`) and the new one moved into its place; the
   aside copy is deleted by a later session once nothing runs it.

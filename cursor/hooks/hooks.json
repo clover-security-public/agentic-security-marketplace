@@ -3,7 +3,8 @@
   "hooks": {
     "sessionStart": [
       {
-        "command": "\"${CURSOR_PLUGIN_ROOT}/cursor/scripts/clover-hook.cmd\" setup"
+        "command": "\"${CURSOR_PLUGIN_ROOT}/cursor/scripts/clover-hook.cmd\" setup",
+        "timeout": 10
       }
     ],
     "beforeSubmitPrompt": [

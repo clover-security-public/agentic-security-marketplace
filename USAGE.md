@@ -13,8 +13,8 @@ written.
 
 | Event | Matcher | What we do | `async` |
 | :-- | :-- | :-- | :-- |
-| `SessionStart` | — | Set the plugin up on this machine, checksum-verified | `false` |
-| `SessionStart` | — | Check for a newer plugin version and install it | `true` |
+| `SessionStart` | — | Set the plugin up on this machine, checksum-verified (10 s) | `false` |
+| `SessionStart` | — | Check for a newer plugin version and install it, giving up after 6 s (30 s) | `true` |
 | `SessionStart` | — | Pin the branch diff the session starts from (15 s) | `false` |
 | `PreToolUse` | `ExitPlanMode` | Review the plan; return any missing security requirements | `false` |
 | `PreToolUse` | `Edit\|Write\|MultiEdit` | For `.md` writes, check whether the file is a plan worth reviewing | `false` |
@@ -36,7 +36,7 @@ the hook steps aside and your session carries on unaffected.
 
 | Component | `clover-for-security-teams` | `clover-for-developers` |
 | :-- | :-- | :-- |
-| `SessionStart` hook | Check for a newer version, at most once a day (`async`) | Same |
+| `SessionStart` hook | Check for a newer version, at most once a day (`async`); off with `CLOVER_SELF_UPDATE=0`, or the agent's own `CLOVER_CLAUDE_SELF_UPDATE=0` / `CLOVER_CODEX_SELF_UPDATE=0` ([details](README.md#turning-off-automatic-updates)) | Same |
 | Skill | `ask-clover` — security reviews, threats, required controls | `ask-clover-developer` — review the change you are working on, read back your reviews |
 | MCP server | HTTP, at your Clover environment | HTTP, at your Clover environment |
 

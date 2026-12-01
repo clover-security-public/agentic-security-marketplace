@@ -53,21 +53,37 @@ inventory and its context cost.
 ## Turning off automatic updates
 
 Clover keeps itself current: at the start of each session it checks for a newer
-version and installs it. Where an agent supports it, you can turn this off and
-roll out updates yourself.
+version and installs it. To turn this off for every coding agent and every
+Clover plugin at once, set one environment variable:
 
-| Coding agent | Turn off automatic updates |
-| --- | --- |
-| Cursor | Set `CLOVER_CURSOR_SELF_UPDATE=0` |
-| Codex | Set `CLOVER_CODEX_SELF_UPDATE=0`, or add `export CLOVER_CODEX_SELF_UPDATE=0` to Clover's Codex `env.sh`. MDM-managed installs never update themselves. |
-| Claude Code | Not supported |
-| GitHub Copilot | Not supported |
-| Devin | Not supported |
-| Kiro | Not supported |
+```bash
+export CLOVER_SELF_UPDATE=0
+```
 
-Set the variable in the environment the agent starts from; for a fleet, set it
-through your MDM. `0`, `false`, `off` and `no` all turn updates off. With
-updates off, Clover makes no network request to check for a new version.
+`0`, `false`, `off` and `no` all work. With updates off, Clover makes no network
+request to check for a new version, and you roll out updates yourself.
+
+Set it wherever the agent gets its environment:
+
+- **A fleet:** through your MDM, in the environment the agents start from.
+- **One machine:** in your shell profile, for agents started from a terminal. An
+  agent opened from the Dock or Start menu does not read your shell profile, so
+  set it in that agent's own settings or through your MDM instead.
+- **Claude Code:** also works in the `env` block of Claude Code's managed settings.
+- **Devin cloud sessions:** in the manifest entry's `env` block, beside the credentials.
+
+Turning it off stops Clover's own update checks. An agent's own plugin updates,
+such as Claude Code's marketplace auto-update, follow that agent's settings, so
+Clover moves to a new version only when the agent updates the plugin. A machine
+that has already updated itself keeps that version until the plugin catches up.
+
+To turn updates off for one agent only, use its own variable instead:
+`CLOVER_CLAUDE_SELF_UPDATE`, `CLOVER_CODEX_SELF_UPDATE`,
+`CLOVER_CURSOR_SELF_UPDATE`, `CLOVER_COPILOT_SELF_UPDATE`,
+`CLOVER_DEVIN_SELF_UPDATE` or `CLOVER_KIRO_SELF_UPDATE`. When both are set, the
+agent's own variable wins. The MCP plugins (`clover-for-security-teams`,
+`clover-for-developers`) follow the variable of the agent they run in. Codex
+installs managed through MDM never update themselves.
 
 ---
 

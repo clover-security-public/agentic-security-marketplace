@@ -4,12 +4,13 @@
       "hooks": [
         {
           "type": "command",
-          "command": "\"${CLOVER_DEVIN_ROOT:-${DEVIN_PROJECT_DIR}/.devin/clover}/scripts/clover-hook.cmd\" setup"
+          "command": "\"${CLOVER_DEVIN_ROOT:-${DEVIN_PROJECT_DIR}/.devin/clover}/scripts/clover-hook.cmd\" setup",
+          "timeout": 10
         },
         {
           "type": "command",
           "command": "\"${CLOVER_DEVIN_ROOT:-${DEVIN_PROJECT_DIR}/.devin/clover}/scripts/clover-hook.cmd\" check-update",
-          "timeout": 90
+          "timeout": 30
         },
         {
           "type": "command",

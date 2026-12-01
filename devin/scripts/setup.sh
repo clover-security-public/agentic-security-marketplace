@@ -77,9 +77,9 @@ mkdir -p "$BINARY_DIR"
 # tampered or half-synced tree must surface loudly, never run.
 sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$1" | awk '{print $1}'
+    sha256sum < "$1" | awk '{print $1}'
   else
-    shasum -a 256 "$1" | awk '{print $1}'
+    shasum -a 256 < "$1" | awk '{print $1}'
   fi
 }
 verify_binary() {
@@ -152,7 +152,9 @@ if [ "$CHANNEL" != "public" ]; then
 fi
 
 DOWNLOAD="$BINARY_DIR/.download-${ASSET_NAME}"
-curl -sL "https://github.com/$REPO/releases/download/v${FULL_VERSION}/${ASSET_NAME}" -o "$DOWNLOAD" 2>/dev/null
+# Bounded inside the SessionStart hook's 10s timeout, so a stalled
+# download fails here and the session starts without waiting on it.
+curl -sL --connect-timeout 3 --max-time 6 "https://github.com/$REPO/releases/download/v${FULL_VERSION}/${ASSET_NAME}" -o "$DOWNLOAD" 2>/dev/null
 if [ -s "$DOWNLOAD" ] && install_verified "$DOWNLOAD"; then
   rm -f "$DOWNLOAD"
   exit 0

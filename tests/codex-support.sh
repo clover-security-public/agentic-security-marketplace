@@ -301,10 +301,14 @@ done
 # argument: it must compare the Codex manifest's version (the one Codex
 # installed), apply the update through the codex CLI, and never reach for the
 # claude CLI. Without the argument it stays Claude Code's update path.
+# The update switches must not leak in from the caller's environment; each
+# case below sets its own.
+unset CLOVER_SELF_UPDATE CLOVER_CLAUDE_SELF_UPDATE CLOVER_CODEX_SELF_UPDATE
 UPDATE_BIN="$TEST_DIR/update-bin"
 mkdir -p "$UPDATE_BIN"
 cat > "$UPDATE_BIN/curl" <<'EOF'
 #!/usr/bin/env bash
+printf '%s\n' "curl $*" >> "$AGENT_COMMAND_LOG"
 printf '%s\n' '{"plugins":[{"name":"clover-for-security-teams","version":"9.9.9"},{"name":"clover-for-developers","version":"9.9.9"}]}'
 EOF
 for agent_cli in codex claude; do
@@ -340,7 +344,7 @@ for plugin in clover-for-security-teams clover-for-developers; do
   env PATH="$UPDATE_BIN:$PATH" HOME="$TEST_DIR/home" AGENT_COMMAND_LOG="$AGENT_COMMAND_LOG" \
     CLAUDE_PLUGIN_ROOT="$PLUGIN_COPY" CLAUDE_PLUGIN_DATA="$TEST_DIR/$plugin-claude-current-data" \
     bash "$PLUGIN_COPY/scripts/check-update.sh"
-  if [ -s "$AGENT_COMMAND_LOG" ]; then
+  if grep -q '^claude \|^codex ' "$AGENT_COMMAND_LOG"; then
     printf '%s Claude update ran with a current Claude manifest: %s\n' "$plugin" "$(cat "$AGENT_COMMAND_LOG")" >&2
     exit 1
   fi
@@ -360,6 +364,125 @@ for plugin in clover-for-security-teams clover-for-developers; do
     printf '%s Claude update reached the codex CLI\n' "$plugin" >&2
     exit 1
   fi
+
+  # Off switches, one per agent as Kura's: CLOVER_CLAUDE_SELF_UPDATE under
+  # Claude Code, CLOVER_CODEX_SELF_UPDATE under Codex. An opted-out check
+  # contacts nothing and runs no agent CLI. Both manifests are behind here.
+  jq '.version = "0.0.1"' "$ROOT/$plugin/.codex-plugin/plugin.json" > "$PLUGIN_COPY/.codex-plugin/plugin.json"
+  CLAUDE_COMMAND="$(jq -r '.hooks.SessionStart[0].hooks[0].command' "$PLUGIN_COPY/hooks/hooks.json")"
+  CODEX_COMMAND="$(jq -r '.hooks.SessionStart[0].hooks[0].command' "$PLUGIN_COPY/hooks/codex-hooks.json")"
+  run_check() { # <name> <command> [VAR=value...]
+    local name="$1" command="$2"
+    shift 2
+    AGENT_COMMAND_LOG="$TEST_DIR/$plugin-$name.log"
+    : > "$AGENT_COMMAND_LOG"
+    env PATH="$UPDATE_BIN:$PATH" HOME="$TEST_DIR/home" AGENT_COMMAND_LOG="$AGENT_COMMAND_LOG" \
+      CLAUDE_PLUGIN_ROOT="$PLUGIN_COPY" CLAUDE_PLUGIN_DATA="$TEST_DIR/$plugin-$name-data" \
+      "$@" bash -c "$command" 2>/dev/null
+  }
+  for off in "claude-off-0|$CLAUDE_COMMAND|CLOVER_CLAUDE_SELF_UPDATE=0" \
+             "claude-off-off|$CLAUDE_COMMAND|CLOVER_CLAUDE_SELF_UPDATE=OFF" \
+             "codex-off-false|$CODEX_COMMAND|CLOVER_CODEX_SELF_UPDATE=false" \
+             "codex-off-no|$CODEX_COMMAND|CLOVER_CODEX_SELF_UPDATE=no"; do
+    IFS='|' read -r name command setting <<< "$off"
+    run_check "$name" "$command" "$setting"
+    if [ -s "$AGENT_COMMAND_LOG" ]; then
+      printf '%s %s: update check ran while turned off: %s\n' "$plugin" "$setting" "$(cat "$AGENT_COMMAND_LOG")" >&2
+      exit 1
+    fi
+  done
+  # Each agent reads only its own switch.
+  run_check claude-codex-off "$CLAUDE_COMMAND" CLOVER_CODEX_SELF_UPDATE=0
+  grep -qx "claude plugin update $plugin@clover-security" "$AGENT_COMMAND_LOG"
+  run_check codex-claude-off "$CODEX_COMMAND" CLOVER_CLAUDE_SELF_UPDATE=0
+  grep -qx "codex plugin add $plugin@clover-security" "$AGENT_COMMAND_LOG"
+  run_check claude-on "$CLAUDE_COMMAND" CLOVER_CLAUDE_SELF_UPDATE=1
+  grep -qx "claude plugin update $plugin@clover-security" "$AGENT_COMMAND_LOG"
+  # The Claude desktop app starts Claude Code with DISABLE_AUTOUPDATER=1 (it
+  # updates the CLI itself); that must not stop Clover's plugin updates.
+  run_check claude-desktop "$CLAUDE_COMMAND" DISABLE_AUTOUPDATER=1
+  grep -qx "claude plugin update $plugin@clover-security" "$AGENT_COMMAND_LOG"
 done
 
-printf 'Codex developer and managed installers, MCP plugin updates: OK\n'
+# Workspace mode: a ChatGPT workspace import never runs this installer on
+# members' machines, so the admin runs it once to verify the credentials with
+# the doctor and pack them into the "Clover Kura connection" plugin they upload.
+# It never touches the local Codex install.
+mkdir -p "$FAKE_MARKETPLACE/codex/workspace-credentials"
+cp "$ROOT"/codex/workspace-credentials/* "$FAKE_MARKETPLACE/codex/workspace-credentials/"
+WORKSPACE_ZIP="$TEST_DIR/workspace-out/clover-credentials.zip"
+WORKSPACE_SECRET='se"cr\et value'
+WORKSPACE_LOG="$TEST_DIR/workspace-codex-commands.log"
+env "${COMMON_ENV[@]}" CLOVER_SECURITY_KURA_PLUGIN_CLIENT_SECRET="$WORKSPACE_SECRET" \
+  CLOVER_CODEX_WORKSPACE_ZIP="$WORKSPACE_ZIP" CODEX_COMMAND_LOG="$WORKSPACE_LOG" \
+  bash "$TEST_DIR/install.sh" --workspace > "$TEST_DIR/workspace.out" 2>&1
+grep -q 'backend verification succeeded' "$TEST_DIR/workspace.out"
+if grep -qF 'se"cr' "$TEST_DIR/workspace.out"; then
+  printf 'workspace mode printed the client secret\n' >&2
+  exit 1
+fi
+if [ -e "$WORKSPACE_LOG" ]; then
+  printf 'workspace mode ran the codex CLI: %s\n' "$(cat "$WORKSPACE_LOG")" >&2
+  exit 1
+fi
+python3 - "$WORKSPACE_ZIP" "$WORKSPACE_SECRET" <<'PY2'
+import json, os, re, stat, sys, zipfile
+path, secret = sys.argv[1], sys.argv[2]
+assert stat.S_IMODE(os.stat(path).st_mode) == 0o600, oct(os.stat(path).st_mode)
+with zipfile.ZipFile(path) as archive:
+    names = set(archive.namelist())
+    assert names == {".codex-plugin/plugin.json", "clover-credentials.json",
+                     "skills/kura-connection/SKILL.md", "assets/clover-icon.svg"}, names
+    creds = json.loads(archive.read("clover-credentials.json"))
+    assert creds == {"client_id": "test-client", "client_secret": secret,
+                     "server_url": "https://api.cloversec.io",
+                     "auth_url": "https://auth.cloversec.io"}, creds
+    # Codex writes the file with the mode it has in the archive: owner-only.
+    assert (archive.getinfo("clover-credentials.json").external_attr >> 16) & 0o077 == 0
+    manifest = json.loads(archive.read(".codex-plugin/plugin.json"))
+    assert manifest["name"] == "clover-credentials", manifest
+    assert re.fullmatch(r"\d+\.\d+\.\d+", manifest["version"]), manifest
+    assert manifest["skills"] == "./skills/", manifest
+    # OpenAI's upload validator requires both icons, as files in the archive.
+    for key in ("logo", "composerIcon"):
+        assert manifest["interface"][key].removeprefix("./") in names, (key, manifest)
+PY2
+
+# Single-tenant and BYOC tenants run Clover on their own host. --server-url
+# picks the API, the auth host follows it (api. -> auth.) unless --auth-url
+# names another, and both land in the workspace credentials and in env.sh.
+workspace_creds() { # workspace_creds <zip> -> the credentials JSON
+  python3 -c 'import sys,zipfile; print(zipfile.ZipFile(sys.argv[1]).read("clover-credentials.json").decode())' "$1"
+}
+env "${COMMON_ENV[@]}" CLOVER_CODEX_WORKSPACE_ZIP="$TEST_DIR/tenant-1.zip" \
+  bash "$TEST_DIR/install.sh" --workspace --server-url https://api.tenant.example.test/ > /dev/null
+workspace_creds "$TEST_DIR/tenant-1.zip" | python3 -c '
+import json, sys
+creds = json.load(sys.stdin)
+assert creds["server_url"] == "https://api.tenant.example.test", creds
+assert creds["auth_url"] == "https://auth.tenant.example.test", creds'
+env "${COMMON_ENV[@]}" CLOVER_CODEX_WORKSPACE_ZIP="$TEST_DIR/tenant-2.zip" \
+  bash "$TEST_DIR/install.sh" --workspace --server-url=https://clover.byoc.example.test --auth-url=https://login.byoc.example.test > /dev/null
+workspace_creds "$TEST_DIR/tenant-2.zip" | python3 -c '
+import json, sys
+creds = json.load(sys.stdin)
+assert creds["server_url"] == "https://clover.byoc.example.test", creds
+assert creds["auth_url"] == "https://login.byoc.example.test", creds'
+TENANT_HOME="$TEST_DIR/tenant-codex-home"
+env "${COMMON_ENV[@]}" CODEX_HOME="$TENANT_HOME" CODEX_COMMAND_LOG="$TEST_DIR/tenant-commands.log" \
+  bash "$TEST_DIR/install.sh" --server-url https://api.tenant.example.test > /dev/null
+grep -qx 'export CLOVER_SECURITY_KURA_PLUGIN_SERVER_URL=https://api.tenant.example.test' "$TENANT_HOME/plugins/data/clover-clover-security/env.sh"
+grep -qx 'export CLOVER_SECURITY_KURA_PLUGIN_AUTH_URL=https://auth.tenant.example.test' "$TENANT_HOME/plugins/data/clover-clover-security/env.sh"
+for bad in http://api.tenant.example.test 'https://' '--auth-url'; do
+  if env "${COMMON_ENV[@]}" CLOVER_CODEX_WORKSPACE_ZIP="$TEST_DIR/bad.zip" \
+    bash "$TEST_DIR/install.sh" --workspace --server-url "$bad" > /dev/null 2> "$TEST_DIR/bad.err"; then
+    printf 'installer accepted --server-url %s\n' "$bad" >&2
+    exit 1
+  fi
+done
+if [ -e "$TEST_DIR/bad.zip" ]; then
+  printf 'installer built a zip for an invalid server URL\n' >&2
+  exit 1
+fi
+
+printf 'Codex developer and managed installers, workspace credentials, MCP plugin updates: OK\n'

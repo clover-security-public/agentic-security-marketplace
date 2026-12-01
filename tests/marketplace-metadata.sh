@@ -135,6 +135,58 @@ assert_matcher() {
     FAILED=1
   fi
 }
+# --- every agent: session start is bounded ----------------------------------
+# A hook with no timeout gets its agent's default (600s on Claude Code), so
+# every hook that runs as a session starts, in every shipped hooks config,
+# declares one. A sync setup or update hook holds the developer, so it gets at
+# most SETUP_LIMIT seconds; any other session-start hook (an async update, a
+# diff baseline) at most SESSION_START_LIMIT. Devin's check-update is the one
+# sync update hook allowed SESSION_START_LIMIT: it waits on `devin plugins
+# update`, which clones the marketplace and is itself cut off at 15s.
+SETUP_LIMIT=10
+SESSION_START_LIMIT=30
+session_start_hooks='[paths(objects) as $p
+    | select(any($p[]; type == "string" and test("^session.?start$"; "i")))
+    | getpath($p) | select(has("command") or has("bash"))]
+  + [.hooks[]? | objects | select(.trigger? == "SessionStart") | .action + {timeout}]
+  | map({command: (.command // .bash), timeout: (.timeout // .timeoutSec), async: (.async // false)})'
+hook_configs=$(find . -path ./tests -prune -o -type f \( -name '*hooks*.json' -o -path './kiro/hooks/*.json' \) -print | sort)
+for config in $hook_configs "$MANIFEST"; do
+  case "$config" in
+    ./hooks.json | ./devin/*) devin=true ;;
+    *) devin=false ;;
+  esac
+  found=$(jq -c "$session_start_hooks" "$config")
+  # An empty list would pass vacuously: every config shipped today has one.
+  if [ "$(jq 'length' <<<"$found")" = 0 ]; then
+    echo "ERROR: $config: no session-start hooks found — has the config's shape changed?" >&2
+    FAILED=1
+    continue
+  fi
+  over=$(jq -c --argjson setup_limit "$SETUP_LIMIT" --argjson limit "$SESSION_START_LIMIT" \
+    --argjson devin "$devin" '
+    map(select(
+      (.command | test("(setup(\\.sh)?|check-update)\"?( codex)?$")) as $setup_or_update
+      | (if $devin and (.command | endswith("clover-hook.cmd\" check-update")) then $limit
+         elif $setup_or_update and (.async | not) then $setup_limit
+         else $limit end) as $max
+      | (.timeout | type) != "number" or .timeout > $max)) | .[]' <<<"$found")
+  if [ -n "$over" ]; then
+    echo "ERROR: $config: sync setup and update hooks need a timeout of at most ${SETUP_LIMIT}s, other session-start hooks and Devin's check-update ${SESSION_START_LIMIT}s — got $over" >&2
+    FAILED=1
+  fi
+done
+
+# setup.sh deploys the binary at session start. It is sync, so the first hook
+# finds the binary, and bounded, so a hung release download cannot hold the
+# session start for Claude Code's 600s default.
+for target in "claude/hooks/hooks.json:.hooks" "$MANIFEST:.plugins[] | select(.name == \"clover\") | .hooks"; do
+  setup_hook=$(jq -c "${target#*:}"' | .SessionStart // [] | [.[].hooks[] | select(.command | endswith("setup.sh\""))]' "${target%%:*}")
+  if [ "$(jq 'length == 1 and (.[0] | (has("async") | not) and .timeout == 10)' <<<"$setup_hook")" != "true" ]; then
+    echo "ERROR: ${target%%:*}: SessionStart setup.sh must be one sync hook with timeout 10 — got $setup_hook" >&2
+    FAILED=1
+  fi
+done
 for target in "claude/hooks/hooks.json:.hooks" "$MANIFEST:.plugins[] | select(.name == \"clover\") | .hooks"; do
   assert_hook "${target%%:*}" "${target#*:}" SessionStart session-baseline 15
   assert_hook "${target%%:*}" "${target#*:}" Stop stop-implementation-review 120

@@ -23,6 +23,15 @@
         "timeoutSec": 20
       }
     ],
+    "postToolUse": [
+      {
+        "type": "command",
+        "matcher": "^(bash|powershell|.*create_(pull|merge)_request)$",
+        "bash": "bash \"${COPILOT_PLUGIN_ROOT}/copilot/scripts/run-hook.sh\" tool-used",
+        "powershell": "& \"$env:COPILOT_PLUGIN_ROOT\\copilot\\scripts\\clover-hook.cmd\" tool-used; exit 0",
+        "timeoutSec": 10
+      }
+    ],
     "preToolUse": [
       {
         "type": "command",

@@ -41,6 +41,7 @@ which Copilot's native events do not match.
 | `userPromptSubmitted` | | `copilot-log-prompt` | Records the prompt |
 | `preToolUse` | `^exit_plan_mode$` | `copilot-review-plan` | Reviews the session's `plan.md`; denies with Clover's requirements until it passes |
 | `preToolUse` | `^(create\|edit\|apply_patch)$` | `copilot-should-review-plan` | Reviews a Markdown plan written into the workspace |
+| `postToolUse` | `^(bash\|powershell\|.*create_(pull\|merge)_request)$` | `copilot-tool-used` | For a push or a new pull request, starts a detached branch report (`copilot-log-git-state`, 3s limit) and returns at once |
 
 `scripts/run-hook.sh` (POSIX) deploys the bundled binary into the data directory
 after verifying it against `bin/checksums.sha256`, then runs it.

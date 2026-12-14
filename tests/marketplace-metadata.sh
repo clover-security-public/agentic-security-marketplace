@@ -191,9 +191,10 @@ for target in "claude/hooks/hooks.json:.hooks" "$MANIFEST:.plugins[] | select(.n
   assert_hook "${target%%:*}" "${target#*:}" SessionStart session-baseline 15
   assert_hook "${target%%:*}" "${target#*:}" Stop stop-implementation-review 120
   # Only Bash is fingerprinted around the call; an edit tool's file is in its
-  # payload, and a failed one changed nothing.
+  # payload, and a failed one changed nothing. PostToolUse also sees the MCP
+  # tools that open a pull request, so their branch is reported.
   for event_subcommand_matcher in "PreToolUse:snapshot-working-tree:Bash" \
-    "PostToolUse:mark-session-edit:Edit|Write|MultiEdit|NotebookEdit|Bash" "PostToolUseFailure:mark-session-edit:Bash"; do
+    "PostToolUse:mark-session-edit:Edit|Write|MultiEdit|NotebookEdit|Bash|mcp__.*__create_(pull|merge)_request" "PostToolUseFailure:mark-session-edit:Bash"; do
     IFS=: read -r event sub matcher <<<"$event_subcommand_matcher"
     assert_hook "${target%%:*}" "${target#*:}" "$event" "$sub" 15
     assert_matcher "${target%%:*}" "${target#*:}" "$event" "$sub" "$matcher"
@@ -210,7 +211,7 @@ if [ "$(jq -c "$devin_hook_shape" hooks.json)" != "$(jq -c "$devin_hook_shape" d
   echo "ERROR: hooks.json and devin/hooks/hooks.v1.json register different Devin hooks" >&2
   FAILED=1
 fi
-devin_edit_tools="write|edit|apply_patch|notebook_edit|exec"
+devin_edit_tools="write|edit|apply_patch|notebook_edit|exec|.*create_(pull|merge)_request"
 for event_and_subcommand in SessionStart:session-baseline:30: PreToolUse:snapshot-working-tree:30:exec \
   PostToolUse:mark-session-edit:30:$devin_edit_tools Stop:stop-implementation-review:120:; do
   IFS=: read -r event sub timeout matcher <<<"$event_and_subcommand"

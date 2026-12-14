@@ -11,10 +11,18 @@
 # surface on stderr, which Cursor captures in its cursor.hooks output log.
 #
 # Subcommands (set in hooks.json):
-#   log-prompt        beforeSubmitPrompt -> audit prompt + drop generation marker
-#   review-plan-stop  stop          -> review plan files this chat wrote this generation
+#   log-prompt        beforeSubmitPrompt -> audit prompt + drop generation marker;
+#                     a finished implementation review goes back as additional_context
+#   review-plan-stop  stop          -> review plan files this chat wrote this generation,
+#                     then submit the chat's diff for implementation review (silent)
 #   track-plan-write  afterFileEdit + subagentStart/subagentStop -> record which
 #                     chat wrote which plan (binary-only; prints nothing)
+#   snapshot-working-tree / mark-session-edit
+#                     preToolUse / postToolUse + postToolUseFailure (Write,
+#                     Delete, Shell) -> fingerprint the working tree around the
+#                     call, marking the chat's edit when it changed; the post
+#                     hook then runs the implementation review and prints its
+#                     requirements as additional_context, or nothing (binary-only)
 #   review-plan       preToolUse (tool_name=="CreatePlan"; Cursor never emits it
 #                     for CreatePlan — kept for if/when that changes)
 #
@@ -65,7 +73,9 @@ safe_default()  { case "$SUB" in log-prompt) continue_ok ;; *) : ;; esac; }
 capped() {
   local secs="$1" pid dog rc
   shift
-  "$@" &
+  # <&0: an async command would otherwise read /dev/null, not the caller's
+  # stdin (the payload, for cursor-inject-implementation-requirements).
+  "$@" <&0 &
   pid=$!
   (
     trap 'kill "$s" 2>/dev/null; exit 0' TERM
@@ -103,11 +113,33 @@ if [ ! -x "$BIN" ] && [ -n "${CLOVER_HOOK_BIN:-}" ]; then
   BIN="$CLOVER_HOOK_BIN"
 fi
 
+# The env sessionStart announces (setup.sh), set here for every subcommand:
+# Grok Build never runs a plugin's sessionStart, and without it the binary's
+# Claude-dialect calls (log-prompt, review-plan) keep their log, token cache
+# and plan state in $TMPDIR, apart from the cursor-* calls' (cursorStateDir).
+# An env sessionStart did announce is kept.
+export CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA:-${CLOVER_STATE_DIR:-$HOME/.cursor/clover}}"
+export CLOVER_HOOK_BIN="$BIN"
+mkdir -p "$CLAUDE_PLUGIN_DATA" 2>/dev/null || true
+
 # track-plan-write fires on every file write, so it goes straight to the binary
 # ahead of the jq check and credential scan below: recording a path needs
 # neither, and a file-write hook must print nothing.
-if [ "$SUB" = "track-plan-write" ]; then
-  [ -x "$BIN" ] && printf '%s' "$IN" | "$BIN" cursor-track-plan-write >/dev/null 2>&1
+# The tool hooks likewise: preToolUse's output is a permission decision, and
+# silence leaves the call to the developer's own approval. (mark-session-edit
+# reaches the backend, so it runs below, after the credential lookup.)
+case "$SUB" in
+  track-plan-write | snapshot-working-tree)
+    [ -x "$BIN" ] && printf '%s' "$IN" | "$BIN" "cursor-$SUB" >/dev/null 2>&1
+    exit 0
+    ;;
+esac
+
+# shell-executed fires after every shell command, so it takes the same direct
+# route: the binary only string-matches the command and, for a push or a new
+# pull request, starts a detached branch report that Cursor never waits on.
+if [ "$SUB" = "shell-executed" ]; then
+  [ -x "$BIN" ] && printf '%s' "$IN" | "$BIN" cursor-shell-executed >/dev/null 2>&1
   exit 0
 fi
 
@@ -306,12 +338,18 @@ case "$SUB" in
     # stop's 300s timeout. They all inherit this stop's one deadline instead.
     CLOVER_HOOK_DEADLINE="$(( $(date +%s) + 270 ))"
     export CLOVER_HOOK_DEADLINE
+    # After the plan review, whatever it sent, the chat's final diff is
+    # submitted for implementation review: silently, since the stop's only
+    # output (followup_message) shows in the chat as the developer's own
+    # message. A later tool hook or prompt collects the review.
+    submit_impl() { printf '%s' "$IN" | "$BIN" cursor-stop-implementation-review >/dev/null 2>&1 || true; }
     loops="$(printf '%s' "$IN" | jq -r '.loop_count // 0' 2>/dev/null)"
     new_plans="$(printf '%s' "$IN" | "$BIN" cursor-stop-plans 2>/dev/null)"
-    [ -z "$new_plans" ] && exit 0
+    [ -z "$new_plans" ] && { submit_impl; exit 0; }
     if [ "${loops:-0}" -ge 3 ] 2>/dev/null; then
       # Loop guard: stop re-reviewing after repeated denies (belt and braces
       # with hooks.json loop_limit).
+      submit_impl
       exit 0
     fi
     deny_reasons=""
@@ -376,6 +414,15 @@ $deny_reasons"
         '{conversation_id:$c, clover_followup_plans:($p | split("\n") | map(select(. != "")))}' \
         | "$BIN" cursor-followup-sent >/dev/null 2>&1 || true
     fi
+    submit_impl
+    ;;
+
+  mark-session-edit)
+    # postToolUse / postToolUseFailure: the binary marks the chat's edit and
+    # runs the implementation review with the credentials found above, the
+    # same the prompt and stop use. Its output is its own: nothing, or one
+    # {"additional_context"} object.
+    printf '%s' "$IN" | "$BIN" cursor-mark-session-edit 2>/dev/null || true
     ;;
 
   log-prompt)
@@ -384,6 +431,39 @@ $deny_reasons"
     # as a chat. The binary writes both, so the state has the layout its
     # cursor-stop-plans (and the Windows path) reads.
     printf '%s' "$IN" | "$BIN" cursor-start-turn >/dev/null 2>&1 || true
+    # Meanwhile the binary polls the chat's pending implementation review (up
+    # to 5s, beside the audit below, not after it) and prints the prompt's
+    # whole reply when one finished: continue plus its requirements as
+    # additional_context, a field Cursor does not document for
+    # beforeSubmitPrompt but delivered in a live test. Every reply below goes
+    # through prompt_reply, which waits for it and otherwise continues. The
+    # whole step, token fetch included, is capped at INJECT_BUDGET, well inside
+    # the hook's 15s timeout; a cut poll leaves the review pending for a later
+    # hook (its task is saved before the poll).
+    INJECT_BUDGET=8
+    inject_out="$(mktemp "${TMPDIR:-/tmp}/clover-inject.XXXXXX" 2>/dev/null)"
+    if [ -n "$inject_out" ]; then
+      printf '%s' "$IN" | capped "$INJECT_BUDGET" "$BIN" cursor-inject-implementation-requirements >"$inject_out" 2>/dev/null &
+      inject_pid=$!
+    fi
+    # The update check sessionStart runs (setup.sh), for a chat whose
+    # sessionStart never ran: the binary checks once per chat and returns at
+    # once otherwise. Beside the audit, under the same cap, and silent.
+    printf '%s' "$IN" | capped "$INJECT_BUDGET" "$BIN" cursor-prompt-check-update >/dev/null 2>&1 &
+    update_pid=$!
+    prompt_reply() {
+      wait "$update_pid" 2>/dev/null
+      if [ -n "$inject_out" ]; then
+        wait "$inject_pid" 2>/dev/null
+        reply="$(cat "$inject_out" 2>/dev/null)"
+        rm -f "$inject_out"
+        if [ -n "$reply" ] && printf '%s' "$reply" | jq -e '.continue == true' >/dev/null 2>&1; then
+          printf '%s\n' "$reply"
+          return
+        fi
+      fi
+      continue_ok
+    }
     prompt="$(printf '%s' "$IN" | jq -r '.prompt // empty' 2>/dev/null)"
     # Clover's own followup re-entering as a prompt: skip the server audit
     # (it is our deny reason, not user input). Primary check — the prompt
@@ -396,7 +476,7 @@ $deny_reasons"
       stored="$(cat "$fup" 2>/dev/null)"
       if [ -n "$stored" ]; then
         case "$prompt" in
-          *"$stored"*) rm -f "$fup" 2>/dev/null; continue_ok; exit 0 ;;
+          *"$stored"*) rm -f "$fup" 2>/dev/null; prompt_reply; exit 0 ;;
         esac
       fi
     fi
@@ -404,7 +484,7 @@ $deny_reasons"
     # and capped so a stalled disk cannot leave it running.
     capped "$PROMPT_BUDGET" find "$FUPS" -type f -mmin +240 -delete </dev/null >/dev/null 2>&1 &
     case "$prompt" in
-      "$CLOVER_FOLLOWUP_PREFIX"*) continue_ok; exit 0 ;;
+      "$CLOVER_FOLLOWUP_PREFIX"*) prompt_reply; exit 0 ;;
     esac
     claude_in="$(jq -nc --arg s "$session" --arg c "$cwd" --arg p "$prompt" \
       --arg an "$AGENT_NAME" --arg ca "$CODING_AGENT" --arg av "$AGENT_VERSION" --argjson rp "$REPORT" \
@@ -416,7 +496,7 @@ $deny_reasons"
     # request it cuts fails open (net.go hookDeadline).
     printf '%s' "$claude_in" | CLOVER_HOOK_DEADLINE="$(( HOOK_START + PROMPT_BUDGET ))" \
       "$BIN" log-prompt >/dev/null || true
-    continue_ok
+    prompt_reply
     ;;
 
   *)

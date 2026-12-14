@@ -48,7 +48,9 @@ cat > "$PLUGIN_ROOT/bin/clover-hook-darwin-arm64" <<'EOF'
 #!/usr/bin/env bash
 printf '%s|CURSOR_PLUGIN_ROOT=%s|CLAUDE_PLUGIN_ROOT=%s|CLAUDE_PLUGIN_DATA=%s\n' \
   "$1" "${CURSOR_PLUGIN_ROOT:-}" "${CLAUDE_PLUGIN_ROOT:-}" "${CLAUDE_PLUGIN_DATA:-}" >> "$MOCK_CALLS"
-printf '%s\n' "${CLOVER_CURSOR_SELF_UPDATE-unset}" >> "$MOCK_CALLS.optout"
+[ "$1" = cursor-check-update ] && printf '%s\n' "${CLOVER_CURSOR_SELF_UPDATE-unset}" >> "$MOCK_CALLS.optout"
+[ "$1" = cursor-check-update ] && cat > "$MOCK_CALLS.stdin"
+[ -n "${MOCK_BASELINE_HANGS:-}" ] && [ "$1" = cursor-session-baseline ] && exec sleep 60
 [ -n "${MOCK_BIN_NOISY:-}" ] && printf 'not json at all\n'
 [ -n "${MOCK_BIN_FAILS:-}" ] && exit 3
 exit 0
@@ -149,6 +151,32 @@ if ! grep -q "^cursor-check-update|CURSOR_PLUGIN_ROOT=$PLUGIN_ROOT|" "$CALLS"; t
   exit 1
 fi
 
+# --- 5b. sessionStart pins the implementation review baseline ----------------
+# setup.sh runs cursor-session-baseline alongside the refresh, against the same
+# data dir the env contract announces, so the stop finds the baseline.
+: > "$CALLS"
+out="$(run_setup)"
+assert_env_contract "baseline" "$out"
+if ! grep -q "^cursor-session-baseline|CURSOR_PLUGIN_ROOT=$PLUGIN_ROOT|CLAUDE_PLUGIN_ROOT=$DATA|CLAUDE_PLUGIN_DATA=$DATA\$" "$CALLS"; then
+  echo "ERROR: setup.sh did not pin the baseline in the data dir: $(cat "$CALLS")" >&2
+  exit 1
+fi
+
+# A baseline that never finishes (git stalled) must not cost the env contract:
+# setup.sh stops waiting for it well inside the hook's 10s timeout.
+started="$(date +%s)"
+out="$(run_setup MOCK_BASELINE_HANGS=1 2>"$TEST_DIR/stalled.err")"
+elapsed=$(( $(date +%s) - started ))
+assert_env_contract "stalled baseline" "$out"
+if [ "$elapsed" -ge 7 ]; then
+  echo "ERROR: setup.sh waited ${elapsed}s for a stalled baseline" >&2
+  exit 1
+fi
+if [ -s "$TEST_DIR/stalled.err" ]; then
+  echo "ERROR: stopping the stalled baseline wrote to stderr: $(cat "$TEST_DIR/stalled.err")" >&2
+  exit 1
+fi
+
 # --- 6. The local channel must be stamped, or a dev build self-updates -------
 # channelForVersion reads .cursor-plugin/plugin.json. An unstamped local tree
 # reads as public, and the refresh would replace a developer's own build with
@@ -177,5 +205,14 @@ if [ "$(cat "$CALLS.optout")" != "0" ]; then
   echo "ERROR: CLOVER_CURSOR_SELF_UPDATE=0 did not reach cursor-check-update: $(cat "$CALLS.optout")" >&2
   exit 1
 fi
+
+# The refresh is handed sessionStart's payload: the binary records that the
+# chat's check ran, so the chat's prompts do not check again
+# (cursor-prompt-check-update).
+rm -f "$CALLS" "$CALLS.stdin"
+printf '{"conversation_id":"chat-1"}' | env PATH="$MOCK_BIN:$PATH" HOME="$TEST_HOME" CURSOR_PLUGIN_ROOT="$PLUGIN_ROOT" \
+  MOCK_CALLS="$CALLS" bash "$PLUGIN_ROOT/cursor/scripts/setup.sh" >/dev/null
+[ "$(cat "$CALLS.stdin" 2>/dev/null)" = '{"conversation_id":"chat-1"}' ] ||
+  { echo "FAIL: cursor-check-update was not handed the sessionStart payload (got '$(cat "$CALLS.stdin" 2>/dev/null)')" >&2; exit 1; }
 
 echo "cursor-auto-update.sh: all checks passed"

@@ -236,8 +236,8 @@ without it (a Devin cloud VM is not documented to ship it) still reviews plans.
 | `SessionStart` | `check-update` — self-update (see **Updates**) | same |
 | `SessionStart` | `session-baseline` — pin the starting branch diff; refresh the Devin account (see **Implementation review**, **Developer attribution**) | `session-baseline` |
 | `PreToolUse` (`exec`) | `snapshot-working-tree` — edit-gate fingerprint | `Bash` → `snapshot-working-tree` |
-| `PostToolUse` (`write\|edit\|apply_patch\|notebook_edit\|exec`) | `mark-session-edit` — record an edit | `mark-session-edit` |
-| `Stop` | `stop-implementation-review` — review the branch diff (see **Implementation review**) | `stop-implementation-review` |
+| `PostToolUse` (`write\|edit\|apply_patch\|notebook_edit\|exec\|.*create_(pull\|merge)_request`) | `mark-session-edit` — record an edit; a push or a new pull request (shell, or an MCP tool under any server prefix) starts a detached branch report (`devin-log-git-state`, 3s limit) | `mark-session-edit` |
+| `Stop` | `stop-implementation-review` — start a detached branch report, then review the branch diff (see **Implementation review**) | `stop-implementation-review` |
 
 `apply_patch` is in the matcher because Devin writes files through it too, and
 GPT-family models write every file with it. It carries a patch rather than the

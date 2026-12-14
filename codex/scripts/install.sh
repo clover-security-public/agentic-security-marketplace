@@ -223,7 +223,7 @@ configure_credentials() {
 
 run_doctor() {
   WRAPPER="$1"
-  RESULT="$(printf '{"cwd":".","session_id":"codex-install-check"}\n' | "$WRAPPER" codex-doctor)"
+  RESULT="$(printf '{"cwd":".","session_id":"codex-install-check"}\n' | "$WRAPPER" codex-doctor)" || true
   case "$RESULT" in
     *'"ok":true'*) printf 'clover: backend verification succeeded\n' ;;
     *) printf 'clover: backend verification failed: %s\n' "$RESULT" >&2; exit 1 ;;
@@ -307,36 +307,293 @@ if [ "$MODE" = "developer" ]; then
   exit 0
 fi
 
+# Administrator-managed install. MDM runs it as root, with no terminal, the
+# credentials in the environment and HOME=/var/root, so:
+#  - every directory and file it installs is readable by every developer,
+#    whatever the umask (755 directories and executables, 644 files);
+#  - as root it stores no credentials: developers' Codex reads them from its
+#    environment (e.g. launchctl setenv) or each developer's own env.sh, and
+#    the verification runs with them from a private temporary file, under the
+#    logged-in developer's git email, else their Codex ChatGPT account email
+#    (read as that developer, not as root);
+#  - an existing requirements.toml is merged, never replaced: Clover's hooks
+#    go between "# BEGIN/END Clover Codex managed hooks" markers, which a re-run
+#    rewrites. A file that cannot be merged safely is left as it is.
+# Every failure ends with a clover: line on stderr and a non-zero exit.
 SYSTEM_DIR="${CLOVER_CODEX_SYSTEM_DIR:-/opt/clover/codex}"
 REQUIREMENTS_FILE="${CLOVER_CODEX_REQUIREMENTS_FILE:-/etc/codex/requirements.toml}"
-if [ -e "$REQUIREMENTS_FILE" ] && ! grep -q '^# Clover Codex managed hooks$' "$REQUIREMENTS_FILE"; then
-  printf 'clover: refusing to overwrite existing %s\n' "$REQUIREMENTS_FILE" >&2
-  printf 'clover: merge codex/managed/requirements.toml.template into your organization requirements instead\n' >&2
-  exit 1
-fi
+SYSTEM_DIR="${SYSTEM_DIR%/}"
+case "$SYSTEM_DIR:$REQUIREMENTS_FILE" in
+  /*:/*) ;;
+  *) printf 'clover: CLOVER_CODEX_SYSTEM_DIR and CLOVER_CODEX_REQUIREMENTS_FILE must be absolute paths\n' >&2; exit 2 ;;
+esac
+set -E
+trap 'printf "clover: managed install failed at install.sh line %s (exit %s)\n" "$LINENO" "$?" >&2' ERR
 
-STAGE="$TEMP_DIR/runtime"
-stage_runtime "$STAGE"
-obtain "codex/managed/run-hook.sh" "$STAGE/run-hook.sh"
-chmod +x "$STAGE/run-hook.sh"
-obtain "codex/managed/requirements.toml.template" "$TEMP_DIR/requirements.toml.template"
-sed "s|@CLOVER_CODEX_MANAGED_DIR@|$SYSTEM_DIR|g" "$TEMP_DIR/requirements.toml.template" > "$TEMP_DIR/requirements.toml"
-configure_credentials "$(credential_file)"
+# What the managed install creates is for every developer (configure_credentials
+# narrows it again for its own file).
+umask 022
+
+ROOT_RUN=""
+[ "$(id -u)" = "0" ] && ROOT_RUN=1
 
 as_root() {
-  if [ "${CLOVER_CODEX_NO_SUDO:-}" = "1" ]; then
+  if [ -n "$ROOT_RUN" ] || [ "${CLOVER_CODEX_NO_SUDO:-}" = "1" ]; then
     "$@"
   else
     sudo "$@"
   fi
 }
 
-as_root install -d -m 755 "$SYSTEM_DIR/bin" "$SYSTEM_DIR/.claude-plugin" "$(dirname "$REQUIREMENTS_FILE")"
+# mode_of <path>: its permission bits in octal, e.g. 755.
+mode_of() {
+  stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null
+}
+
+# require_reachable <path> <r|x>: other users may read (r) or run (x) path, and
+# every directory above it lets them through, or developers' Codex (not root)
+# could not use it.
+require_reachable() {
+  local dir mode
+  mode="$(mode_of "$1" || true)"
+  case "$2:$mode" in
+    r:*[4567]|x:*[1357]) ;;
+    *)
+      printf 'clover: %s is not %s by other users (mode %s), so developers'"'"' Codex cannot use it; run: chmod o+%s %s\n' \
+        "$1" "$([ "$2" = r ] && echo readable || echo executable)" "${mode:-unknown}" "$2" "$1" >&2
+      exit 1
+      ;;
+  esac
+  dir="$(dirname "$1")"
+  while :; do
+    mode="$(mode_of "$dir" || true)"
+    case "$mode" in
+      *[1357]) ;;
+      *)
+        printf 'clover: %s is not accessible to other users (mode %s), so developers'"'"' Codex cannot reach %s; run: chmod o+rx %s\n' \
+          "$dir" "${mode:-unknown}" "$1" "$dir" >&2
+        exit 1
+        ;;
+    esac
+    [ "$dir" = "/" ] && break
+    dir="$(dirname "$dir")"
+  done
+}
+
+# verify_user: the developer whose identity verifies the install when it runs
+# as root: CLOVER_CODEX_VERIFY_USER if set, else the user who ran sudo, else
+# the user logged in at the console (macOS); empty for none.
+verify_user() {
+  local user=""
+  if [ -n "${CLOVER_CODEX_VERIFY_USER+set}" ]; then
+    user="$CLOVER_CODEX_VERIFY_USER"
+  else
+    user="${SUDO_USER:-}"
+    if { [ -z "$user" ] || [ "$user" = "root" ]; } && [ "$OS" = "darwin" ]; then
+      user="$(stat -f %Su /dev/console 2>/dev/null || true)"
+    fi
+  fi
+  case "$user" in ""|root|_mbsetupuser|loginwindow) return ;; esac
+  printf '%s\n' "$user"
+}
+
+# is_email_address <value>: the binary's own rule (isEmailAddress): no
+# whitespace, something before and after an @. The doctor refuses anything else.
+is_email_address() {
+  case "$1" in
+    *[[:space:]]* | @* | *@ | "") return 1 ;;
+    *@*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# developer_email <user>: that developer's address, read as them, never as
+# root: their files are theirs to write, and must not run anything with root's
+# credentials in the environment. Their git user.email, else (a failsafe) the
+# ChatGPT account they signed in to Codex with, read by the installed binary.
+developer_email() {
+  local email
+  email="$( (cd / && sudo -n -u "$1" -H git config --global user.email 2>/dev/null) || true)"
+  email="${email#"${email%%[![:space:]]*}"}"
+  email="${email%"${email##*[![:space:]]}"}"
+  if ! is_email_address "$email"; then
+    email="$( (cd / && sudo -n -u "$1" -H "$SYSTEM_DIR/bin/clover-hook" codex-account-email 2>/dev/null) || true)"
+  fi
+  printf '%s\n' "$email"
+}
+
+# lock_requirements: one install at a time updates the requirements file (an
+# MDM may retry while a run is still going). A lock older than 10 minutes was
+# left by a run that was killed.
+REQUIREMENTS_LOCK="$REQUIREMENTS_FILE.clover-lock"
+REQUIREMENTS_LOCKED=""
+lock_requirements() {
+  [ -d "$(dirname "$REQUIREMENTS_FILE")" ] || as_root install -d -m 755 "$(dirname "$REQUIREMENTS_FILE")"
+  if ! as_root mkdir "$REQUIREMENTS_LOCK" 2>/dev/null; then
+    if [ -n "$(find "$REQUIREMENTS_LOCK" -maxdepth 0 -mmin +10 2>/dev/null)" ]; then
+      as_root rmdir "$REQUIREMENTS_LOCK" 2>/dev/null || true
+    fi
+    as_root mkdir "$REQUIREMENTS_LOCK" 2>/dev/null || {
+      printf 'clover: another Clover install is updating %s (%s); try again later\n' "$REQUIREMENTS_FILE" "$REQUIREMENTS_LOCK" >&2
+      exit 1
+    }
+  fi
+  REQUIREMENTS_LOCKED=1
+}
+unlock_requirements() {
+  if [ -n "$REQUIREMENTS_LOCKED" ]; then
+    as_root rmdir "$REQUIREMENTS_LOCK" 2>/dev/null || true
+    REQUIREMENTS_LOCKED=""
+  fi
+}
+trap 'unlock_requirements; rm -rf "$TEMP_DIR"' EXIT
+
+STAGE="$TEMP_DIR/runtime"
+stage_runtime "$STAGE"
+obtain "codex/managed/run-hook.sh" "$STAGE/run-hook.sh"
+chmod +x "$STAGE/run-hook.sh"
+obtain "codex/managed/requirements.toml.template" "$TEMP_DIR/requirements.toml.template"
+RENDERED="$TEMP_DIR/requirements.rendered.toml"
+sed "s|@CLOVER_CODEX_MANAGED_DIR@|$SYSTEM_DIR|g" "$TEMP_DIR/requirements.toml.template" > "$RENDERED"
+
+# Merge before anything is installed, so a file that cannot be merged changes
+# nothing. The binary prints its own clover: line naming the conflict.
+CURRENT="$TEMP_DIR/requirements.current"
+: > "$CURRENT"
+lock_requirements
+if [ -L "$REQUIREMENTS_FILE" ]; then
+  # Replacing it would cut it off from the file it points to.
+  printf 'clover: %s is a symbolic link; merge codex/managed/requirements.toml.template into the file it points to; nothing was changed\n' "$REQUIREMENTS_FILE" >&2
+  exit 1
+fi
+if [ -e "$REQUIREMENTS_FILE" ]; then
+  if [ ! -f "$REQUIREMENTS_FILE" ]; then
+    printf 'clover: %s is not a regular file; nothing was changed\n' "$REQUIREMENTS_FILE" >&2
+    exit 1
+  fi
+  # Codex reads it as each developer. One they cannot read is not working for
+  # them, and the installer will not widen it on the organization's behalf.
+  case "$(mode_of "$REQUIREMENTS_FILE" || true)" in
+    *[4567]) ;;
+    *)
+      printf 'clover: %s is not readable by other users (mode %s), so developers'"'"' Codex cannot load it; make it readable (chmod 644) if it holds no secrets; nothing was changed\n' \
+        "$REQUIREMENTS_FILE" "$(mode_of "$REQUIREMENTS_FILE" || echo unknown)" >&2
+      exit 1
+      ;;
+  esac
+  if [ -r "$REQUIREMENTS_FILE" ]; then
+    cat "$REQUIREMENTS_FILE" > "$CURRENT"
+  else
+    as_root cat "$REQUIREMENTS_FILE" > "$CURRENT"
+  fi
+fi
+MERGED="$TEMP_DIR/requirements.merged"
+"$STAGE/bin/clover-hook" codex-managed-requirements "$CURRENT" "$RENDERED" "$REQUIREMENTS_FILE" > "$MERGED" || exit 1
+
+if [ -n "$ROOT_RUN" ]; then
+  # Root's own data directory serves no developer: keep the credentials for
+  # this run's verification only, in the private temporary directory.
+  CREDENTIALS_FILE="$TEMP_DIR/env.sh"
+else
+  CREDENTIALS_FILE="$(credential_file)"
+fi
+configure_credentials "$CREDENTIALS_FILE"
+umask 022
+
+# Clover's own directories, each 755 whatever the umask (sudo applies the
+# caller's): the install directory and, when it is named clover (/opt/clover),
+# its parent.
+MANAGED_DIRS=()
+if [ "$(basename "$(dirname "$SYSTEM_DIR")")" = "clover" ]; then
+  MANAGED_DIRS+=("$(dirname "$SYSTEM_DIR")")
+fi
+MANAGED_DIRS+=("$SYSTEM_DIR" "$SYSTEM_DIR/bin" "$SYSTEM_DIR/.claude-plugin" "$(dirname "$REQUIREMENTS_FILE")")
+as_root install -d -m 755 "${MANAGED_DIRS[@]}"
 as_root install -m 755 "$STAGE/bin/clover-hook" "$SYSTEM_DIR/bin/clover-hook"
 as_root install -m 755 "$STAGE/run-hook.sh" "$SYSTEM_DIR/run-hook.sh"
 as_root install -m 644 "$STAGE/.claude-plugin/plugin.json" "$SYSTEM_DIR/.claude-plugin/plugin.json"
-as_root install -m 644 "$TEMP_DIR/requirements.toml" "$REQUIREMENTS_FILE"
 
-run_doctor "$SYSTEM_DIR/run-hook.sh"
+# requirements.toml: back up, stage beside it, check the staged copy merges
+# onto itself unchanged (valid, and Clover's block complete), then rename it
+# into place. The rename is atomic, so until it succeeds the live file is the
+# organization's own: a failure removes the staged copy and nothing else, and
+# the backup is never copied back over a file someone else may have written.
+discard_staged() {
+  as_root rm -f "$STAGED" 2>/dev/null || true
+}
+if [ -e "$REQUIREMENTS_FILE" ] && cmp -s "$MERGED" "$CURRENT"; then
+  printf 'clover: %s already has the current Clover hooks\n' "$REQUIREMENTS_FILE"
+else
+  BACKUP=""
+  STAGED="$REQUIREMENTS_FILE.clover-new.$$"
+  if [ -e "$REQUIREMENTS_FILE" ]; then
+    BACKUP="$REQUIREMENTS_FILE.clover-backup-$(date +%Y%m%d%H%M%S)-$$"
+    as_root cp -p "$REQUIREMENTS_FILE" "$BACKUP" \
+      || { printf 'clover: could not back up %s; it was not changed\n' "$REQUIREMENTS_FILE" >&2; exit 1; }
+  fi
+  as_root install -m 644 "$MERGED" "$STAGED" \
+    || { discard_staged; printf 'clover: could not write %s; %s was not changed\n' "$STAGED" "$REQUIREMENTS_FILE" >&2; exit 1; }
+  if ! "$STAGE/bin/clover-hook" codex-managed-requirements "$STAGED" "$RENDERED" 2>/dev/null | cmp -s - "$STAGED"; then
+    discard_staged
+    printf 'clover: the merged requirements did not validate; %s was not changed\n' "$REQUIREMENTS_FILE" >&2
+    exit 1
+  fi
+  # Someone (MDM, an administrator) changed it since it was read: their
+  # version stays, and the next run merges into it.
+  LIVE="$TEMP_DIR/requirements.live"
+  : > "$LIVE"
+  if [ -e "$REQUIREMENTS_FILE" ]; then as_root cat "$REQUIREMENTS_FILE" > "$LIVE"; fi
+  if ! cmp -s "$LIVE" "$CURRENT"; then
+    [ -z "$BACKUP" ] || as_root rm -f "$BACKUP"
+    discard_staged
+    printf 'clover: %s changed while the installer ran; it was not changed, run the installer again\n' "$REQUIREMENTS_FILE" >&2
+    exit 1
+  fi
+  if ! as_root mv -f "$STAGED" "$REQUIREMENTS_FILE"; then
+    discard_staged
+    printf 'clover: could not replace %s; it was not changed\n' "$REQUIREMENTS_FILE" >&2
+    exit 1
+  fi
+  if ! cmp -s "$MERGED" "$REQUIREMENTS_FILE"; then
+    # Replaced again right after the rename: that newer file stays.
+    printf 'clover: %s changed while the installer ran; run the installer again\n' "$REQUIREMENTS_FILE" >&2
+    exit 1
+  fi
+  if [ -n "$BACKUP" ]; then
+    printf 'clover: merged Clover hooks into %s (previous file: %s)\n' "$REQUIREMENTS_FILE" "$BACKUP"
+  fi
+fi
+
+unlock_requirements
+
+require_reachable "$SYSTEM_DIR/run-hook.sh" x
+require_reachable "$SYSTEM_DIR/bin/clover-hook" x
+require_reachable "$REQUIREMENTS_FILE" r
+
+if [ -n "$ROOT_RUN" ]; then
+  printf 'clover: running as root: credentials were used for verification only; deliver them to developers'"'"' Codex through its environment or each developer'"'"'s env.sh\n'
+  DOCTOR_EMAIL="${CLOVER_SECURITY_KURA_PLUGIN_USER_EMAIL:-}"
+  if [ -z "$DOCTOR_EMAIL" ]; then
+    DOCTOR_USER="$(verify_user)"
+    [ -z "$DOCTOR_USER" ] || DOCTOR_EMAIL="$(developer_email "$DOCTOR_USER")"
+  fi
+  if [ -z "$DOCTOR_EMAIL" ]; then
+    # Without one, the verification would credit root's own identity, if any.
+    printf 'clover: no developer email to verify as (nobody logged in, or neither their git user.email nor a Codex ChatGPT sign-in); re-run while one is, or set CLOVER_SECURITY_KURA_PLUGIN_USER_EMAIL to a developer'"'"'s address\n' >&2
+    exit 1
+  fi
+  mkdir -p "$TEMP_DIR/doctor-data"
+  if ! (
+    cd "$TEMP_DIR"
+    [ -z "$DOCTOR_EMAIL" ] || export CLOVER_SECURITY_KURA_PLUGIN_USER_EMAIL="$DOCTOR_EMAIL"
+    export CLOVER_CODEX_CONFIG_FILE="$CREDENTIALS_FILE" CLOVER_CODEX_DATA_DIR="$TEMP_DIR/doctor-data"
+    run_doctor "$SYSTEM_DIR/run-hook.sh"
+  ); then
+    exit 1
+  fi
+else
+  run_doctor "$SYSTEM_DIR/run-hook.sh"
+fi
+trap - ERR
 printf 'clover: managed Codex hooks installed in %s\n' "$SYSTEM_DIR"
 printf 'clover: hooks are trusted by administrator policy; restart Codex to load them\n'

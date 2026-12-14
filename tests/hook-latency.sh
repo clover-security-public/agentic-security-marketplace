@@ -56,13 +56,17 @@ chmod +x "$TEST_DIR/fakebin/find"
 
 # --- A mock backend: any POST gets a token, which every endpoint can parse -------
 cat > "$TEST_DIR/backend.py" <<'EOF'
-import http.server, sys
+import http.server, sys, time
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def reply(self):
         length = int(self.headers.get("Content-Length") or 0)
         if length:
             self.rfile.read(length)
+        # The branch report hangs, as a backend under load would: the hook that
+        # starts it must not wait, and the detached send must give up.
+        if self.path.endswith("/Hooks/RecordSession"):
+            time.sleep(30)
         body = b'{"accessToken":"t","expiresIn":3600}'
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -149,15 +153,21 @@ timed "review-plan-stop" cursor_hook review-plan-stop "$STOP"
 # The binary logs each invocation's time, including the launcher's own share
 # where the launcher's bash has $EPOCHREALTIME (bash 5; macOS's bash 3.2 has
 # none, and reports no share rather than a wrong one). Cursor's macOS/Linux
-# launcher sets no CLAUDE_PLUGIN_DATA for the shared log-prompt, so that line
-# lands in the temp dir's log.
+# launcher exports the state dir (CLAUDE_PLUGIN_DATA, ~/.cursor/clover) for the
+# shared log-prompt too, so that line lands in the state dir's log, not the
+# temp dir's.
 cursor_prompt_line='hook_duration cmd=log-prompt agent="cursor" coding_agent="Cursor" '
+cursor_log="$HOME_DIR/.cursor/clover/.clover-hook.log"
+if grep -q "$cursor_prompt_line" "$TEST_DIR/.clover-hook.log" 2>/dev/null; then
+  echo "FAIL: Cursor's log-prompt logged to the temp dir, not the state dir" >&2
+  FAILED=1
+fi
 if bash -c '[ -n "${EPOCHREALTIME:-}" ]'; then
-  if ! grep -q "$cursor_prompt_line.*since_launch_ms=" "$TEST_DIR/.clover-hook.log" 2>/dev/null; then
+  if ! grep -q "$cursor_prompt_line.*since_launch_ms=" "$cursor_log" 2>/dev/null; then
     echo "FAIL: no hook_duration line with since_launch_ms for Cursor's log-prompt" >&2
     FAILED=1
   fi
-elif ! grep "$cursor_prompt_line" "$TEST_DIR/.clover-hook.log" 2>/dev/null | grep -qv since_launch_ms; then
+elif ! grep "$cursor_prompt_line" "$cursor_log" 2>/dev/null | grep -qv since_launch_ms; then
   echo "FAIL: no hook_duration line without since_launch_ms for Cursor's log-prompt under a bash without EPOCHREALTIME" >&2
   FAILED=1
 fi
@@ -229,6 +239,81 @@ kiro_hook() {
     clean_env "${CREDS[@]}" CLOVER_HOOK_BIN="$BIN" bash "$KIRO_ROOT/scripts/run-hook.sh" kiro-log-prompt
 }
 timed "kiro-log-prompt" kiro_hook
+
+# --- Branch reports: a push answered at once, the report sent detached ----------
+# Every agent's post-command hook sees `git push` in a repository while the
+# backend leaves /Hooks/RecordSession unanswered. The hook only string-matches the
+# command and starts a detached send, so it must return well inside
+# PUBLISH_BUDGET_MS; the send must then give up on its own 3s limit.
+PUBLISH_BUDGET_MS="${CLOVER_PUBLISH_BUDGET_MS:-1000}"
+PUBLISH_REPO="$TEST_DIR/publish-repo"
+mkdir -p "$PUBLISH_REPO"
+git -C "$PUBLISH_REPO" init -q -b main
+git -C "$PUBLISH_REPO" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m init
+git -C "$PUBLISH_REPO" checkout -q -b feat/login
+git -C "$PUBLISH_REPO" remote add origin https://github.com/acme/widget.git
+PUSH="cd $PUBLISH_REPO && git push -u origin feat/login"
+
+publish_timed() {
+  local label="$1" started elapsed
+  shift
+  started="$(now_ms)"
+  "$@" >/dev/null 2>"$TEST_DIR/stderr" || true
+  elapsed=$(( $(now_ms) - started ))
+  if [ "$elapsed" -gt "$PUBLISH_BUDGET_MS" ]; then
+    echo "FAIL: $label took ${elapsed}ms with the branch report unanswered, budget ${PUBLISH_BUDGET_MS}ms" >&2
+    sed 's/^/    /' "$TEST_DIR/stderr" >&2
+    FAILED=1
+  else
+    echo "  $label: ${elapsed}ms"
+  fi
+}
+
+echo "branch reports (backend unanswered):"
+claude_push() {
+  printf '{"session_id":"push-claude","cwd":"%s","hook_event_name":"PostToolUse","tool_name":"Bash","tool_use_id":"t1","tool_input":{"command":"%s"},"tool_response":{"stdout":"","stderr":""}}' "$TEST_DIR" "$PUSH" |
+    clean_env "${CREDS[@]}" CLAUDE_PLUGIN_ROOT="$TEST_DIR/claude-root" CLAUDE_PLUGIN_DATA="$CLAUDE_DATA" \
+      bash "$ROOT/claude/scripts/run-hook.sh" mark-session-edit
+}
+publish_timed "claude mark-session-edit" claude_push
+codex_push() {
+  printf '{"session_id":"push-codex","cwd":"%s","tool_name":"Bash","tool_use_id":"t1","tool_input":{"command":"%s"}}' "$TEST_DIR" "$PUSH" |
+    clean_env "${CREDS[@]}" CLAUDE_PLUGIN_ROOT="$TEST_DIR/codex-root" CLAUDE_PLUGIN_DATA="$CODEX_DATA" \
+      bash "$ROOT/codex/scripts/run-hook.sh" codex-log-edited-files
+}
+publish_timed "codex-log-edited-files" codex_push
+copilot_push() {
+  printf '{"sessionId":"push-copilot","cwd":"%s","toolName":"bash","toolArgs":"{\\"command\\":\\"%s\\"}","timestamp":1}' "$TEST_DIR" "$PUSH" |
+    clean_env "${CREDS[@]}" COPILOT_PLUGIN_ROOT="$TEST_DIR/copilot-root" COPILOT_PLUGIN_DATA="$COPILOT_DATA" \
+      bash "$ROOT/copilot/scripts/run-hook.sh" tool-used
+}
+publish_timed "copilot tool-used" copilot_push
+devin_push() {
+  printf '{"session_id":"push-devin","cwd":"%s","hook_event_name":"PostToolUse","tool_name":"exec","tool_use_id":"t1","tool_input":{"command":"%s"}}' "$TEST_DIR" "$PUSH" |
+    clean_env "${CREDS[@]}" CLOVER_DEVIN_DATA="$DEVIN_DATA" bash "$ROOT/devin/scripts/run-hook.sh" mark-session-edit
+}
+publish_timed "devin mark-session-edit" devin_push
+kiro_push() {
+  printf '{"session_id":"push-kiro","cwd":"%s","hook_event_name":"PostToolUse","tool_name":"execute_bash","tool_input":{"command":"%s"}}' "$TEST_DIR" "$PUSH" |
+    clean_env "${CREDS[@]}" CLOVER_HOOK_BIN="$BIN" bash "$KIRO_ROOT/scripts/run-hook.sh" kiro-tool-used
+}
+publish_timed "kiro-tool-used" kiro_push
+publish_timed "cursor shell-executed" cursor_hook shell-executed \
+  '{"conversation_id":"push-cursor","generation_id":"g2","workspace_roots":["'"$TEST_DIR"'"],"command":"'"$PUSH"'","output":"","duration":900}'
+
+# Each detached send gives up at its 3s limit, well before the backend's 30s.
+# Cursor's send first finds its credentials, so allow it a moment more. Each
+# agent logs to its own state dir, some under the home directory.
+sleep 6
+hook_logs() { "$REAL_FIND" "$TEST_DIR" -name .clover-hook.log -not -path '*/worktrees/*' -exec cat {} + 2>/dev/null; }
+abandoned=$(hook_logs | grep -c "log-git-state: action=abandon reason=time_limit" || true)
+if [ "$abandoned" -lt 6 ]; then
+  echo "FAIL: $abandoned of 6 detached branch reports gave up at their time limit" >&2
+  hook_logs | grep "log-git-state" | sed 's/^/    /' >&2 || true
+  FAILED=1
+else
+  echo "  detached sends abandoned at the time limit: $abandoned"
+fi
 
 # No hook may walk the home directory, ~/.cursor, or any checkout under it.
 while IFS= read -r walked; do

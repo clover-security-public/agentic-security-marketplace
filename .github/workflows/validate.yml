@@ -269,8 +269,10 @@ jobs:
 
       - name: Test Cursor binary auto-update
         run: bash tests/cursor-auto-update.sh
-      - name: Test Codex developer and managed installers
+      - name: Test the Codex developer installer
         run: bash tests/codex-support.sh
+      - name: Test the Codex managed installer as MDM runs it
+        run: bash tests/codex-managed-install.sh
       - name: Test Copilot packaging and launcher
         run: bash tests/copilot-support.sh
 

@@ -111,8 +111,8 @@ import json, pathlib, sys
 
 hooks = json.loads(pathlib.Path(sys.argv[1]).read_text())["hooks"]
 triggers = {hook["trigger"] for hook in hooks}
-assert triggers == {"SessionStart", "UserPromptSubmit", "PostFileSave", "PreTaskExec"}, triggers
-# Kiro renders an unsuppressable card per hook; one shared name keeps four cards
+assert triggers == {"SessionStart", "UserPromptSubmit", "PostFileSave", "PreTaskExec", "PostToolUse"}, triggers
+# Kiro renders an unsuppressable card per hook; one shared name keeps the cards
 # reading as one feature.
 assert {hook["name"] for hook in hooks} == {"Clover Security"}, [h["name"] for h in hooks]
 assert all(hook["action"]["command"].startswith("bash .kiro/clover/scripts/run-hook.sh") for hook in hooks)
@@ -122,6 +122,10 @@ assert all(hook["action"]["command"].startswith("bash .kiro/clover/scripts/run-h
 for hook in hooks:
     if hook["action"]["command"].endswith(("kiro-capture-spec", "kiro-pre-task")):
         assert hook.get("timeout", 0) >= 300, hook
+# The branch report runs only after shell tools, and only starts a detached send.
+reports = [hook for hook in hooks if hook["trigger"] == "PostToolUse"]
+assert len(reports) == 1 and reports[0]["matcher"] == "shell", reports
+assert reports[0]["action"]["command"].endswith("kiro-tool-used") and reports[0].get("timeout", 0) <= 10, reports
 PY
 
 # --- fixtures for the installer cases -------------------------------------

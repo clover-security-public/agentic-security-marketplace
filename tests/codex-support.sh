@@ -206,65 +206,8 @@ if env \
 fi
 grep -q 'client credentials are required' "$TEST_DIR/incomplete.out"
 
-# Managed mode: render absolute hook commands, install the runtime without a
-# plugin source, and keep broad allow_managed_hooks_only policy unset.
-SYSTEM_DIR="$TEST_DIR/opt/clover/codex"
-REQUIREMENTS_FILE="$TEST_DIR/etc/codex/requirements.toml"
-MANAGED_DATA="$TEST_DIR/managed-data"
-env "${COMMON_ENV[@]}" \
-  CLOVER_CODEX_SYSTEM_DIR="$SYSTEM_DIR" \
-  CLOVER_CODEX_REQUIREMENTS_FILE="$REQUIREMENTS_FILE" \
-  CLOVER_CODEX_DATA_DIR="$MANAGED_DATA" \
-  CLOVER_CODEX_NO_SUDO=1 \
-  bash "$TEST_DIR/install.sh" --managed > "$TEST_DIR/managed.out"
-grep -q 'backend verification succeeded' "$TEST_DIR/managed.out"
-test -x "$SYSTEM_DIR/run-hook.sh"
-test -x "$SYSTEM_DIR/bin/clover-hook"
-python3 - "$REQUIREMENTS_FILE" "$SYSTEM_DIR" <<'PY'
-import pathlib, sys, tomllib
-path, managed_dir = pathlib.Path(sys.argv[1]), sys.argv[2]
-config = tomllib.loads(path.read_text())
-assert config["features"]["hooks"] is True
-assert config["hooks"]["managed_dir"] == managed_dir
-assert "allow_managed_hooks_only" not in config
-assert set(config["hooks"]) == {"managed_dir", "SessionStart", "PreToolUse", "PostToolUse", "Stop", "UserPromptSubmit"}
-commands = [hook["command"] for event in ("SessionStart", "PreToolUse", "PostToolUse", "Stop", "UserPromptSubmit") for group in config["hooks"][event] for hook in group["hooks"]]
-assert [group["matcher"] for group in config["hooks"]["PreToolUse"]] == ["^apply_patch$", "^(apply_patch|Bash)$"], config["hooks"]["PreToolUse"]
-assert commands.count(managed_dir + "/run-hook.sh codex-snapshot-working-tree") == 1, commands
-shell_pre_tool_use_hook = config["hooks"]["PreToolUse"][1]["hooks"][0]
-assert "async" not in shell_pre_tool_use_hook and shell_pre_tool_use_hook["timeout"] == 15, shell_pre_tool_use_hook
-assert [group["matcher"] for group in config["hooks"]["PostToolUse"]] == ["^apply_patch$", "^Bash$"], config["hooks"]["PostToolUse"]
-assert commands.count(managed_dir + "/run-hook.sh codex-log-edited-files") == 2, commands
-assert commands.count(managed_dir + "/run-hook.sh codex-session-start") == 1, commands
-assert "async" not in config["hooks"]["SessionStart"][0]["hooks"][0], config["hooks"]["SessionStart"]
-assert all(command.startswith(managed_dir + "/run-hook.sh ") for command in commands), commands
-post_tool_use_hook = config["hooks"]["PostToolUse"][0]["hooks"][0]
-assert "async" not in post_tool_use_hook and post_tool_use_hook["timeout"] == 20, post_tool_use_hook
-shell_post_tool_use_hook = config["hooks"]["PostToolUse"][1]["hooks"][0]
-assert "async" not in shell_post_tool_use_hook and shell_post_tool_use_hook["timeout"] == 10, shell_post_tool_use_hook
-stop = config["hooks"]["Stop"][0]["hooks"]
-assert [hook["command"] for hook in stop] == [managed_dir + "/run-hook.sh codex-review-plan", managed_dir + "/run-hook.sh codex-stop-implementation-review"], stop
-assert "async" not in stop[0] and stop[1]["async"] is True and stop[1]["timeout"] == 30, stop
-user_prompt = config["hooks"]["UserPromptSubmit"][0]["hooks"]
-assert [hook["command"] for hook in user_prompt] == [managed_dir + "/run-hook.sh codex-inject-implementation-requirements", managed_dir + "/run-hook.sh codex-log-prompt"], user_prompt
-assert "async" not in user_prompt[0] and user_prompt[0]["timeout"] == 10 and user_prompt[1]["async"] is True, user_prompt
-PY
-
-# An organization-owned requirements file is never replaced or appended to by
-# the one-liner; the administrator must merge the shipped template centrally.
-FOREIGN_REQUIREMENTS="$TEST_DIR/foreign/requirements.toml"
-mkdir -p "$(dirname "$FOREIGN_REQUIREMENTS")"
-printf '%s\n' 'allowed_sandbox_modes = ["read-only"]' > "$FOREIGN_REQUIREMENTS"
-if env "${COMMON_ENV[@]}" \
-  CLOVER_CODEX_SYSTEM_DIR="$TEST_DIR/foreign-system" \
-  CLOVER_CODEX_REQUIREMENTS_FILE="$FOREIGN_REQUIREMENTS" \
-  CLOVER_CODEX_DATA_DIR="$MANAGED_DATA" \
-  CLOVER_CODEX_NO_SUDO=1 \
-  bash "$TEST_DIR/install.sh" --managed > "$TEST_DIR/foreign.out" 2>&1; then
-  printf 'managed installer overwrote an organization requirements file\n' >&2
-  exit 1
-fi
-test "$(cat "$FOREIGN_REQUIREMENTS")" = 'allowed_sandbox_modes = ["read-only"]'
+# The administrator-managed install (--managed) is covered by
+# codex-managed-install.sh, which runs it as MDM does.
 
 # Codex lists the MCP plugins from .claude-plugin/marketplace.json but, once
 # installed, reads only each plugin's .codex-plugin/plugin.json: its
@@ -485,4 +428,4 @@ if [ -e "$TEST_DIR/bad.zip" ]; then
   exit 1
 fi
 
-printf 'Codex developer and managed installers, workspace credentials, MCP plugin updates: OK\n'
+printf 'Codex developer installer, workspace credentials, MCP plugin updates: OK\n'

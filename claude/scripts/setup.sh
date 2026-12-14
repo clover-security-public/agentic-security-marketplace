@@ -3,6 +3,22 @@
 # fallback on the public channel only). Uses ${CLAUDE_PLUGIN_DATA} for
 # persistent storage across plugin updates.
 
+# Grok Build (formerly Cursor) runs an imported Claude plugin's hooks too, this
+# SessionStart among them, with a payload carrying a top-level cursor_version
+# that Claude Code never sends. The Cursor plugin owns Grok: leave such a call
+# alone, deploying nothing (run-hook.sh does the same for every other hook).
+# Read only from a pipe, and for at most a second, so a manual run or a caller
+# whose stdin never closes is not held up; the launcher's own calls hand this
+# script /dev/null. Only as Claude's own hook: the Copilot launcher and Codex's
+# setup (CLOVER_SKIP_CLAUDE_REGISTRY=1) run it with their own hook's payload on
+# stdin, which their binary still has to read.
+if [ -z "${CLOVER_SKIP_CLAUDE_REGISTRY:-}" ] && [ ! -t 0 ]; then
+  IFS= read -r -d '' -t 1 SETUP_INPUT || true
+  if printf '%s' "${SETUP_INPUT:-}" | grep -Eq '"cursor_version"[[:space:]]*:'; then
+    exit 0
+  fi
+fi
+
 # Public repo for the release-asset fallback path.
 REPO="clover-security-public/agentic-security-marketplace"
 

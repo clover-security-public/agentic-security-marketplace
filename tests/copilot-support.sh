@@ -58,7 +58,7 @@ assert "hooks" not in entry, "the Copilot marketplace entry must not inline hook
 hooks = load("copilot/hooks/hooks.json")
 assert hooks["version"] == 1, hooks.get("version")
 events = hooks["hooks"]
-assert set(events) == {"sessionStart", "userPromptSubmitted", "preToolUse"}, set(events)
+assert set(events) == {"sessionStart", "userPromptSubmitted", "preToolUse", "postToolUse"}, set(events)
 
 def subcommand(hook):
     bash = hook["bash"]
@@ -84,6 +84,16 @@ for tool in ("create", "edit", "apply_patch"):
     assert write.search(tool), tool
 for tool in ("create_issue", "github-mcp-server-create_pull_request", "multi_edit", "view"):
     assert not write.search(tool), f"write gate must not fire on {tool}"
+# The branch report only string-matches the command and starts a detached
+# send, so it runs on shell tools and pull-request tools alone, briefly.
+assert [subcommand(h) for h in events["postToolUse"]] == ["tool-used"], events["postToolUse"]
+used = events["postToolUse"][0]
+assert used.get("timeoutSec", 0) <= 10, used
+published = re.compile(used["matcher"])
+for tool in ("bash", "powershell", "github-mcp-server-create_pull_request", "gitlab-create_merge_request"):
+    assert published.search(tool), f"branch report must fire on {tool}"
+for tool in ("view", "edit", "create", "bash_v2", "github-mcp-server-get_pull_request"):
+    assert not published.search(tool), f"branch report must not fire on {tool}"
 PY
 
 # --- Windows entry point ------------------------------------------------------

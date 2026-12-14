@@ -38,6 +38,7 @@ if /I "%~1"=="check-update" set "SUB=copilot-check-update"
 if /I "%~1"=="log-prompt" set "SUB=copilot-log-prompt"
 if /I "%~1"=="review-plan" set "SUB=copilot-review-plan"
 if /I "%~1"=="should-review-plan" set "SUB=copilot-should-review-plan"
+if /I "%~1"=="tool-used" set "SUB=copilot-tool-used"
 if not defined SUB (
     echo clover: unknown subcommand %~1 1>&2
     exit /b 0

@@ -66,6 +66,115 @@ if command -v python3 >/dev/null; then
   assert_deny_is_the_only_output "redeploy whose registry self-heal reports a corrupt registry"
 fi
 
+# --- Grok Build (formerly Cursor) runs an imported Claude plugin's hooks with
+# its own payload, which carries cursor_version; Claude Code never sends it.
+# The Cursor plugin owns Grok, so the Claude launcher, and setup.sh, leave such
+# a call alone: no output, exit 0, no binary, no setup, no env.sh.
+
+# grok_case <name> — a current deployed binary (no redeploy) that records its
+# runs, and an env.sh that records being sourced. Asked json-has-key, the
+# binary answers MOCK_HAS_KEY (0: a top-level key, 3: none, 1: an older binary
+# without the command).
+grok_case() {
+  new_case "$1" "0.0.1"
+  printf '#!/bin/sh\nif [ "$1" = json-has-key ]; then cat >/dev/null; exit "${MOCK_HAS_KEY:-0}"; fi\ncat >/dev/null\necho ran >> "%s/ran"\necho "{}"\n' "$CASE" > "$DATA/bin/clover-hook"
+  printf 'echo sourced >> "%s/sourced"\n' "$CASE" > "$DATA/env.sh"
+  printf '#!/bin/sh\necho setup >> "%s/setup"\n' "$CASE" > "$PLUGIN_ROOT/claude/scripts/setup.sh"
+  printf '{"plugins":{"clover@clover-security":[{}]}}\n' > "$TEST_HOME/.claude/plugins/installed_plugins.json"
+}
+run_launcher_with() {
+  set +e
+  OUT="$(printf '%s' "$1" | env MOCK_HAS_KEY="${MOCK_HAS_KEY:-0}" HOME="$TEST_HOME" CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" CLAUDE_PLUGIN_DATA="$DATA" \
+    bash "$LAUNCHER" "$2" 2>/dev/null)"
+  RC=$?
+  set -e
+}
+
+for payload in \
+  '{"conversation_id":"c1","hook_event_name":"beforeSubmitPrompt","cursor_version":"3.33.38","prompt":"hi"}' \
+  '{"hook_event_name": "stop", "cursor_version" : "headless"}'; do
+  for sub in log-prompt review-plan should-review-plan snapshot-working-tree mark-session-edit stop-implementation-review session-baseline check-update; do
+    grok_case "grok-$sub"
+    run_launcher_with "$payload" "$sub"
+    [ "$RC" = 0 ] && [ -z "$OUT" ] || fail "grok $sub: exit $RC, output '$OUT'; want exit 0 and nothing"
+    [ ! -e "$CASE/ran" ] || fail "grok $sub: the binary ran"
+    [ ! -e "$CASE/sourced" ] || fail "grok $sub: env.sh was sourced"
+    [ ! -e "$CASE/setup" ] || fail "grok $sub: setup.sh ran"
+  done
+done
+
+# Real Claude Code never sends the key; a payload that merely quotes it (a file
+# under review, a prompt) is still a Claude payload, reviewed as before, with
+# its payload intact.
+grok_case claude-quotes-the-key
+CLAUDE_PAYLOAD='{"session_id":"s1","hook_event_name":"PostToolUse","tool_response":{"content":"payload[\"cursor_version\"] = \"3.3\""}}'
+printf '#!/bin/sh\ncat > "%s/stdin"\necho "{}"\n' "$CASE" > "$DATA/bin/clover-hook"
+run_launcher_with "$CLAUDE_PAYLOAD" mark-session-edit
+[ "$RC" = 0 ] && [ "$OUT" = "{}" ] || fail "claude payload: exit $RC, output '$OUT'; want the binary's output"
+[ "$(cat "$CASE/stdin" 2>/dev/null)" = "$CLAUDE_PAYLOAD" ] || fail "claude payload: the binary got '$(cat "$CASE/stdin" 2>/dev/null)'"
+
+# The regex flags any "cursor_version" key, nested ones too; the binary then
+# decides: a key nested in a Claude tool's own input is a Claude payload, run
+# as before. A binary too old to answer leaves the regex's verdict standing.
+grok_case claude-nested-key
+NESTED='{"session_id":"s1","hook_event_name":"PreToolUse","tool_input":{"cursor_version":"1"}}'
+MOCK_HAS_KEY=3 run_launcher_with "$NESTED" log-prompt
+[ "$RC" = 0 ] && [ "$OUT" = "{}" ] || fail "nested key: exit $RC, output '$OUT'; want the binary's output"
+[ -e "$CASE/ran" ] || fail "nested key: the binary never ran the hook"
+grok_case grok-old-binary
+MOCK_HAS_KEY=1 run_launcher_with '{"cursor_version":"3.33.38"}' log-prompt
+[ "$RC" = 0 ] && [ -z "$OUT" ] && [ ! -e "$CASE/ran" ] || fail "grok with an older binary: exit $RC, output '$OUT'"
+
+# setup.sh, Claude's SessionStart entry, leaves a Grok call alone too. Its
+# payload has no nested objects (session id, paths, source, model), so the
+# regex alone decides there.
+grok_case grok-setup
+cp "$ROOT/claude/scripts/setup.sh" "$PLUGIN_ROOT/claude/scripts/setup.sh"
+set +e
+OUT="$(printf '{"hook_event_name":"sessionStart","cursor_version":"3.33.38"}' | env HOME="$TEST_HOME" \
+  CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" CLAUDE_PLUGIN_DATA="$CASE/fresh-data" bash "$PLUGIN_ROOT/claude/scripts/setup.sh" 2>/dev/null)"
+RC=$?
+set -e
+[ "$RC" = 0 ] && [ -z "$OUT" ] || fail "grok setup: exit $RC, output '$OUT'"
+[ ! -e "$CASE/fresh-data" ] || fail "grok setup: setup.sh created the data dir"
+
+# --- Without CLAUDE_PLUGIN_DATA (skill-scoped hooks), the launcher uses this
+# install's own data dir, ~/.claude/plugins/data/<name>-<marketplace>, never
+# the first *clover* dir: that may be another channel's, with its own binary
+# and credentials.
+data_case() {
+  new_case "$1" "$2"
+  local dir
+  for dir in clover-clover-security clover-clover-security-beta; do
+    mkdir -p "$TEST_HOME/.claude/plugins/data/$dir/bin"
+    printf '#!/bin/sh\ncat >/dev/null\necho "{\\"ran\\":\\"%s\\"}"\n' "$dir" > "$TEST_HOME/.claude/plugins/data/$dir/bin/clover-hook"
+    chmod +x "$TEST_HOME/.claude/plugins/data/$dir/bin/clover-hook"
+    echo "$2" > "$TEST_HOME/.claude/plugins/data/$dir/bin/.version"
+    printf 'echo "%s" >> "%s/sourced"\n' "$dir" "$CASE" > "$TEST_HOME/.claude/plugins/data/$dir/env.sh"
+  done
+  printf '#!/bin/sh\n' > "$PLUGIN_ROOT/claude/scripts/setup.sh"
+  printf '{"plugins":{"clover@clover-security":[{}],"clover@clover-security-beta":[{}]}}\n' > "$TEST_HOME/.claude/plugins/installed_plugins.json"
+}
+run_without_data() {
+  set +e
+  OUT="$(printf '{"session_id":"s1"}' | env -u CLAUDE_PLUGIN_DATA HOME="$TEST_HOME" CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" \
+    bash "$LAUNCHER" log-prompt 2>/dev/null)"
+  RC=$?
+  set -e
+}
+data_case beta-install "1.2.3-beta.1"
+run_without_data
+[ "$OUT" = '{"ran":"clover-clover-security-beta"}' ] || fail "beta install without CLAUDE_PLUGIN_DATA ran '$OUT', want its own binary"
+[ "$(cat "$CASE/sourced" 2>/dev/null)" = clover-clover-security-beta ] || fail "beta install sourced '$(cat "$CASE/sourced" 2>/dev/null)'"
+data_case public-install "1.2.3"
+run_without_data
+[ "$OUT" = '{"ran":"clover-clover-security"}' ] || fail "public install without CLAUDE_PLUGIN_DATA ran '$OUT', want its own binary"
+# An install whose own dir does not exist yet never borrows another's.
+data_case local-install "1.2.3-local"
+run_without_data
+case "$OUT" in *ran*) fail "local install without a data dir ran another install's binary: '$OUT'" ;; esac
+[ ! -e "$CASE/sourced" ] || fail "local install sourced another install's env.sh: $(cat "$CASE/sourced")"
+
 if [ "$FAILED" != 0 ]; then
   exit 1
 fi

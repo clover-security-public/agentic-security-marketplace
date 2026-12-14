@@ -19,7 +19,7 @@ SUB="${1:-}"
 # on every hook for a value up to a second high.
 if [ -n "${EPOCHREALTIME:-}" ]; then export CLOVER_HOOK_LAUNCHED_AT="$EPOCHREALTIME"; else unset CLOVER_HOOK_LAUNCHED_AT; fi
 case "$SUB" in
-  setup|check-update|log-prompt|review-plan|should-review-plan) ;;
+  setup|check-update|log-prompt|review-plan|should-review-plan|tool-used) ;;
   *) echo "clover(copilot): unknown subcommand '${SUB}', fail-open" >&2; exit 0 ;;
 esac
 

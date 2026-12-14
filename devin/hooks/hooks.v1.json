@@ -64,7 +64,7 @@
       ]
     },
     {
-      "matcher": "write|edit|apply_patch|notebook_edit|exec",
+      "matcher": "write|edit|apply_patch|notebook_edit|exec|.*create_(pull|merge)_request",
       "hooks": [
         {
           "type": "command",

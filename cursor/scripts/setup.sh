@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# Clover Cursor plugin — sessionStart hook. Two jobs:
+# Clover Cursor plugin — sessionStart hook. Two jobs, and the implementation
+# review baseline:
 #   1. Select the bundled platform binary (bin/clover-hook-<os>-<arch>) and
 #      expose its path as CLOVER_HOOK_BIN.
 #   2. Set up the binary's data dir (token cache + session state) and drop a
@@ -44,7 +45,9 @@ chmod +x "$BIN" 2>/dev/null || true
 # no CLAUDE_PLUGIN_DATA, so we pick a stable path and drop a copy of the
 # manifest under the name the binary expects (it reads
 # ${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json to resolve its version).
-DATA="${HOME}/.cursor/clover"
+# CLOVER_STATE_DIR moves it, as it does for the binary (cursorStateDir), so
+# the baseline pinned below is where the chat's later hooks look for it.
+DATA="${CLOVER_STATE_DIR:-${HOME}/.cursor/clover}"
 mkdir -p "$DATA/.claude-plugin" 2>/dev/null || true
 cp "${ROOT}/.cursor-plugin/plugin.json" "$DATA/.claude-plugin/plugin.json" 2>/dev/null || true
 
@@ -68,11 +71,42 @@ cp "${ROOT}/.cursor-plugin/plugin.json" "$DATA/.claude-plugin/plugin.json" 2>/de
 # below reaches Cursor.
 # CLOVER_SELF_UPDATE=0 (or CLOVER_CURSOR_SELF_UPDATE=0) opts a machine out;
 # cursor-check-update checks it.
+#
+# It is handed the payload, so the chat's record that its check ran keeps its
+# prompts from checking again (cursor-prompt-check-update, for chats whose
+# sessionStart never runs, as in Grok Build).
+#
+# Meanwhile the binary pins the branch diff the chat starts from, which its
+# implementation review never submits (cursor-session-baseline). It runs
+# alongside the refresh, both inside the hook's timeout, and prints nothing.
 if [ -x "$BIN" ]; then
+  # Bounded like the binary's own setup (cursorSetupBaselineWait), 4s from its
+  # start: git has no deadline, and a stalled one must not cost the env
+  # contract below. Without a baseline the chat reviews as it did before
+  # baselines. The job ends 0 when stopped, so bash reports no "Terminated" on
+  # the hook's stderr.
+  (
+    trap 'kill "$b" 2>/dev/null; exit 0' TERM
+    printf '%s' "$IN" | CLAUDE_PLUGIN_ROOT="$DATA" CLAUDE_PLUGIN_DATA="$DATA" \
+      "$BIN" cursor-session-baseline &
+    b=$!
+    wait "$b"
+  ) </dev/null >/dev/null 2>&1 &
+  baseline=$!
+  (
+    trap 'kill "$s" 2>/dev/null; exit 0' TERM
+    sleep 4 &
+    s=$!
+    wait "$s" && kill "$baseline" 2>/dev/null
+  ) </dev/null >/dev/null 2>&1 &
+  watchdog=$!
   CURSOR_PLUGIN_ROOT="$ROOT" \
   CLAUDE_PLUGIN_ROOT="$DATA" \
   CLAUDE_PLUGIN_DATA="$DATA" \
-    "$BIN" cursor-check-update >/dev/null 2>&1 || true
+    "$BIN" cursor-check-update >/dev/null 2>&1 <<<"$IN" || true
+  wait "$baseline" 2>/dev/null || true
+  kill -TERM "$watchdog" 2>/dev/null || true
+  wait "$watchdog" 2>/dev/null || true
 fi
 
 if ! command -v jq >/dev/null 2>&1; then

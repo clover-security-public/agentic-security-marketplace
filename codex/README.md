@@ -99,8 +99,6 @@ the API host.
 
 ## Administrator-managed installation
 
-On a machine without an existing `/etc/codex/requirements.toml`:
-
 ```bash
 curl -fsSL https://raw.githubusercontent.com/clover-security-public/agentic-security-marketplace/main/codex/scripts/install.sh | bash -s -- --managed
 ```
@@ -108,14 +106,61 @@ curl -fsSL https://raw.githubusercontent.com/clover-security-public/agentic-secu
 This installs the verified runtime under `/opt/clover/codex` and defines the
 hooks in `/etc/codex/requirements.toml`. Codex recognizes these as managed
 hooks, so they are trusted by administrator policy and do not display the
-per-user hook trust prompt.
+per-user hook trust prompt. Every directory it creates is `755` and every file
+`755` or `644`, whatever the umask, so developers' Codex can run the hooks.
 
-For MDM, deploy these two payloads instead of executing the interactive path:
+An existing `requirements.toml` is merged, never replaced: Clover's hooks go
+between `# BEGIN Clover Codex managed hooks` and `# END Clover Codex managed
+hooks` lines, which a re-run rewrites in place. When the organization already
+has a `[features]` or `[hooks]` table, `hooks = true` or `managed_dir` is added
+to it on a line marked `# added by the Clover Codex installer`. The previous
+file is kept as `requirements.toml.clover-backup-<time>-<pid>`. A requirements
+file other users cannot read, or a symbolic link, is refused rather than
+changed. The installer changes
+nothing and exits non-zero, naming the table and line, when the file is not
+valid TOML or cannot be merged safely: `features.hooks = false`, a different
+`hooks.managed_dir`, a hook event that is not an array of tables, or Clover
+hooks pasted outside the markers.
+
+### From an MDM script (runs as root)
+
+Run it as root with the credentials in the environment. As root it stores no
+credentials: it verifies them under the logged-in developer's git email, else
+the ChatGPT account they signed in to Codex with (both read as that developer),
+from a private temporary file, and developers' Codex reads them
+from its own environment (for example `launchctl setenv` from a LaunchAgent)
+or from each developer's `env.sh`. Download the installer first, so a failed
+download fails the script:
+
+```bash
+export CLOVER_SECURITY_KURA_PLUGIN_CLIENT_ID="..."
+export CLOVER_SECURITY_KURA_PLUGIN_CLIENT_SECRET="..."
+INSTALLER="$(curl -fsSL https://raw.githubusercontent.com/clover-security-public/agentic-security-marketplace/main/codex/scripts/install.sh)" \
+  || { echo "clover: could not download the installer" >&2; exit 1; }
+bash -c "$INSTALLER" -- --managed
+```
+
+With nobody logged in, the verification has no developer email and the script
+exits non-zero after installing the files; set
+`CLOVER_SECURITY_KURA_PLUGIN_USER_EMAIL` to verify as a given address instead,
+or let the MDM retry. Every failure ends with a `clover:` line on stderr. An
+audit check that the hooks are usable by developers, not only by root:
+
+```bash
+sudo -u nobody test -x /opt/clover/codex/run-hook.sh \
+  && grep -q '^# BEGIN Clover Codex managed hooks$' /etc/codex/requirements.toml
+```
+
+### Without the installer
+
+To deploy the payloads directly instead:
 
 1. Install `bin/clover-hook` and `codex/managed/run-hook.sh` under the same
    absolute managed directory. Verify the binary with `bin/checksums.sha256`.
 2. Render `codex/managed/requirements.toml.template` with that absolute path
-   and merge it into the organization's managed `requirements.toml` profile.
+   and merge it into the organization's managed `requirements.toml` profile
+   (`clover-hook codex-managed-requirements <requirements.toml> <rendered
+   template>` prints the merged file).
 3. Deliver each developer's `env.sh` through the organization's per-user secret
    mechanism with mode `0600`, then run `run-hook.sh codex-doctor` as that user.
 4. Pilot the profile on a managed device, restart Codex, and open `/hooks`.

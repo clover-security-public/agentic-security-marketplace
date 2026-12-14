@@ -45,6 +45,18 @@
       },
       "timeout": 300,
       "enabled": true
+    },
+    {
+      "name": "Clover Security",
+      "description": "Record the branch a pushed or newly opened pull request comes from, in the background.",
+      "trigger": "PostToolUse",
+      "matcher": "shell",
+      "action": {
+        "type": "command",
+        "command": "bash .kiro/clover/scripts/run-hook.sh kiro-tool-used"
+      },
+      "timeout": 10,
+      "enabled": true
     }
   ]
 }

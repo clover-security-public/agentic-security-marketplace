@@ -41,7 +41,9 @@ stable path on first session so the command never depends on where the plugin
 was installed.
 
 Until it is configured, Clover reviews nothing, and by default the session goes
-on untouched: nothing is added to the agent's context or reply. The cause goes
+on untouched: nothing is added to the agent's context or reply, and every hook
+on a tool call or `Stop` ends as soon as it starts, so an unconfigured install
+costs a tool call almost nothing. The cause goes
 to the maintainer instead: one line per session in `.clover-hook.log` (session,
 agent, cloud or local, hook version, reason code and detail, such as which
 variables are unresolved `secret:` references), an entry in `diagnostics.json`

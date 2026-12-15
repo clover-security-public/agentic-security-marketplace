@@ -204,6 +204,53 @@ jobs:
             fi
           }
 
+          # Kura's public Claude Code entry installs from this repo by URL.
+          # Without a sha, Claude Code clones main, so an org that pins this
+          # marketplace to a commit still gets whatever main holds today. A
+          # "./" entry (beta, local) loads from the marketplace's own commit,
+          # so it is left alone.
+          #
+          # pin_clover_source REV stages the entry pinned to REV's commit.
+          # Returns 0 when it staged a pin, 1 when there is nothing to pin
+          # ("./" entry, or already at REV), 2 on any error. Every step returns
+          # explicitly: a caller testing the result turns off errexit in here.
+          pin_clover_source() {
+            local sha rc=0
+            sha=$(git rev-parse --verify --quiet "$1^{commit}") || return 2
+            jq -e --arg sha "$sha" '.plugins[] | select(.name == "clover") | .source | type == "object" and .sha != $sha' \
+              .claude-plugin/marketplace.json > /dev/null || rc=$?
+            case "$rc" in 0) ;; 1) return 1 ;; *) return 2 ;; esac
+            jq --arg sha "$sha" '(.plugins[] | select(.name == "clover") | .source.sha) = $sha' \
+              .claude-plugin/marketplace.json > tmp.json || return 2
+            mv tmp.json .claude-plugin/marketplace.json || return 2
+            git add .claude-plugin/marketplace.json || return 2
+          }
+
+          # commit_clover_pin TAG RELEASE commits the pin before the single
+          # push, so a release tag cut this run lands on a commit whose entry
+          # already names the released code: an org pinning the tag, or any
+          # later commit, gets that code. A release pins to HEAD, the commit
+          # the tag is about to follow, which differs from it only by this
+          # manifest. Otherwise the existing tag is re-pinned, since a
+          # delivery rewrites the manifest without the sha even when clover is
+          # unchanged. Same return codes as pin_clover_source.
+          commit_clover_pin() {
+            local rev rc=0 tagged=0
+            # Unlike tag_exists, tell a missing tag (1) from a git failure.
+            git rev-parse --verify --quiet "refs/tags/$1^{commit}" > /dev/null || tagged=$?
+            case "$tagged" in 0|1) ;; *) echo "::error::Could not look up tag $1" >&2; return 2 ;; esac
+            if [ "$2" = true ] && [ "$tagged" -eq 1 ]; then rev=HEAD
+            elif [ "$tagged" -eq 0 ]; then rev="$1"
+            else return 1
+            fi
+            pin_clover_source "$rev" || rc=$?
+            case "$rc" in
+              0) git commit -q -m "chore(clover): pin the marketplace entry to $1 [skip ci]" || return 2 ;;
+              1) return 1 ;;
+              *) echo "::error::Could not pin Kura's marketplace entry to $rev" >&2; return 2 ;;
+            esac
+          }
+
           BUMPED=false
 
           # Release a plugin ONLY when its own content changed since its last
@@ -318,6 +365,13 @@ jobs:
             echo "clover-for-developers: no content changes since clover-for-developers-v$DEV_V — skipping."
           fi
           DEV_TAG="clover-for-developers-v$DEV_V"
+
+          # Pin Kura's entry in the same push, ahead of the tag (see
+          # commit_clover_pin). The manifest is excluded from CLOVER_PATHS, so
+          # the pin never cuts another release.
+          PIN_RC=0
+          commit_clover_pin "$CLOVER_TAG" "$CLOVER_RELEASE" || PIN_RC=$?
+          case "$PIN_RC" in 0) BUMPED=true ;; 1) ;; *) exit 1 ;; esac
 
           # Push all bump commits once.
           if [ "$BUMPED" = true ]; then

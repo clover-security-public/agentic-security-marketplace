@@ -51,7 +51,11 @@ assert [p["name"] for p in market["plugins"]] == ["clover"], market["plugins"]
 entry = market["plugins"][0]
 claude_entry = next(p for p in claude_market["plugins"] if p["name"] == "clover")
 assert entry["version"] == claude_plugin["version"], entry["version"]
-assert entry["source"] == claude_entry["source"], (entry["source"], claude_entry["source"])
+# The release pins only the Claude entry's source to its tag's commit (sha);
+# pinning Copilot's too would count as a clover change and cut another release.
+def unpinned(source):
+    return {k: v for k, v in source.items() if k != "sha"} if isinstance(source, dict) else source
+assert entry["source"] == unpinned(claude_entry["source"]), (entry["source"], claude_entry["source"])
 # The plugin's hooks.json is the one definition; an entry copy could drift.
 assert "hooks" not in entry, "the Copilot marketplace entry must not inline hooks"
 

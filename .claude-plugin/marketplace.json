@@ -11,7 +11,8 @@
       "displayName": "Clover Security - Kura",
       "source": {
         "source": "url",
-        "url": "https://github.com/clover-security-public/agentic-security-marketplace.git"
+        "url": "https://github.com/clover-security-public/agentic-security-marketplace.git",
+        "sha": "5fa269e3aebe764b6fbd16f9f29187cfb8d19ecf"
       },
       "description": "Ship secure code at agent speed. Clover silently reviews every plan, surfaces missing security requirements, and folds them into the work before a single line is written — no questions, no detours.",
       "category": "security",

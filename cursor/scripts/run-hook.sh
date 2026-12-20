@@ -33,6 +33,12 @@
 set -uo pipefail
 
 SUB="${1:-}"
+# --headless-only marks the Agents-window entry in a hooks.json on disk
+# (cursor/README.md). Editor windows run those files too, so such an entry acts
+# only on the daemon's payload, which alone carries cursor_version "headless";
+# elsewhere the plugin's own hook already covers the event.
+HEADLESS_ONLY=""
+for _arg in "$@"; do [ "$_arg" = "--headless-only" ] && HEADLESS_ONLY=1; done
 
 # When this launcher started, so the binary's hook_duration log line can report
 # the time spent here before it ran (since_launch_ms). Only bash 5 has the clock
@@ -61,9 +67,25 @@ PROMPT_BUDGET=5
 
 IN="$(cat 2>/dev/null || true)"
 
+# The daemon's payload alone carries a top-level cursor_version "headless". jq
+# reads the top-level key; without jq a bash match stands in (no pipe, so a large
+# payload cannot cut it short), where a prompt quoting the key cannot pass
+# because its quotes arrive escaped (\").
+IS_HEADLESS=""
+if command -v jq >/dev/null 2>&1; then
+  [ "$(jq -r 'if type == "object" then .cursor_version // empty else empty end' <<<"$IN" 2>/dev/null)" = headless ] && IS_HEADLESS=1
+else
+  _headless_re='"cursor_version"[[:space:]]*:[[:space:]]*"headless"'
+  [[ "$IN" =~ $_headless_re ]] && IS_HEADLESS=1
+fi
+
 deny_pretool()  { jq -nc --arg r "$1" '{permission:"deny", user_message:$r, agent_message:$r}'; }
 continue_ok()   { printf '{"continue":true}\n'; }
 safe_default()  { case "$SUB" in log-prompt) continue_ok ;; *) : ;; esac; }
+
+if [ -n "$HEADLESS_ONLY" ] && [ -z "$IS_HEADLESS" ]; then
+  safe_default; exit 0
+fi
 
 # capped <seconds> <command...> runs command and kills it if it outlives
 # <seconds>; callers treat a killed command as one that found nothing. macOS
@@ -130,7 +152,7 @@ mkdir -p "$CLAUDE_PLUGIN_DATA" 2>/dev/null || true
 # reaches the backend, so it runs below, after the credential lookup.)
 case "$SUB" in
   track-plan-write | snapshot-working-tree)
-    [ -x "$BIN" ] && printf '%s' "$IN" | "$BIN" "cursor-$SUB" >/dev/null 2>&1
+    [ -x "$BIN" ] && printf '%s' "$IN" | "$BIN" "cursor-$SUB" ${HEADLESS_ONLY:+--headless-only} >/dev/null 2>&1
     exit 0
     ;;
 esac
@@ -139,8 +161,36 @@ esac
 # route: the binary only string-matches the command and, for a push or a new
 # pull request, starts a detached branch report that Cursor never waits on.
 if [ "$SUB" = "shell-executed" ]; then
-  [ -x "$BIN" ] && printf '%s' "$IN" | "$BIN" cursor-shell-executed >/dev/null 2>&1
+  [ -x "$BIN" ] && printf '%s' "$IN" | "$BIN" cursor-shell-executed ${HEADLESS_ONLY:+--headless-only} >/dev/null 2>&1
   exit 0
+fi
+
+# Grok runs no plugin sessionStart, so an editor window's prompt also keeps the
+# Agents-window launcher, its hooks.json entry (Grok Build only) and its silent
+# registration report current (cursor-agents-window-setup); detached, capped,
+# ahead of the jq check, and the prompt never waits for it. The prompt's
+# cursor-prompt-check-update launch below is told so
+# (CLOVER_AGENTS_WINDOW_UPKEEP=detached): run from an older copy of this script,
+# which a binary self-update leaves in place, that subcommand runs the upkeep
+# itself.
+if [ "$SUB" = "log-prompt" ] && [ -z "$IS_HEADLESS" ] && [ -x "$BIN" ]; then
+  printf '%s' "$IN" | CURSOR_PLUGIN_ROOT="${CURSOR_PLUGIN_ROOT:-$ROOT}" \
+    capped "$PROMPT_BUDGET" "$BIN" cursor-agents-window-setup >/dev/null 2>&1 &
+fi
+
+# The Agents window's daemon may run with a PATH that has no jq (launchd's
+# default). Its prompt and stop hooks then go to the binary's own Cursor
+# handlers, which need no jq: the path Windows always takes.
+if [ -n "$IS_HEADLESS" ] && [ -x "$BIN" ] && ! command -v jq >/dev/null 2>&1; then
+  case "$SUB" in
+    log-prompt)
+      # The prompt waits for it: same PROMPT_BUDGET deadline as below.
+      printf '%s' "$IN" | CLOVER_HOOK_DEADLINE="$(( HOOK_START + PROMPT_BUDGET ))" "$BIN" cursor-log-prompt --headless-only
+      exit 0 ;;
+    review-plan-stop)
+      printf '%s' "$IN" | "$BIN" cursor-review-plan-stop --headless-only
+      exit 0 ;;
+  esac
 fi
 
 if ! command -v jq >/dev/null 2>&1 || [ ! -x "$BIN" ]; then
@@ -148,7 +198,12 @@ if ! command -v jq >/dev/null 2>&1 || [ ! -x "$BIN" ]; then
   safe_default; exit 0
 fi
 
-if [ -z "${CLOVER_SECURITY_KURA_PLUGIN_CLIENT_ID:-}" ] && [ -z "${CAS_CLOVER_PLUGIN_CLIENT_ID:-}" ]; then
+# The environment's credentials stand only as a whole pair: half of one cannot
+# authenticate, and Grok's Agents-window daemon was seen to inherit a client id
+# with no secret. A found pair is exported under the prefix the binary reads
+# first, so it replaces such a half.
+if [ -z "${CLOVER_SECURITY_KURA_PLUGIN_CLIENT_ID:-}${CAS_CLOVER_PLUGIN_CLIENT_ID:-}" ] ||
+  [ -z "${CLOVER_SECURITY_KURA_PLUGIN_CLIENT_SECRET:-}${CAS_CLOVER_PLUGIN_CLIENT_SECRET:-}" ]; then
   # Creds come from the "Clover MCP" server entry, which may live in the user's
   # own ~/.cursor/mcp.json or in any plugin's bundled .mcp.json (how the
   # team-pushed clover-mcp plugin ships them; that plugin is why the lookup
@@ -229,11 +284,20 @@ if [ -z "${CLOVER_SECURITY_KURA_PLUGIN_CLIENT_ID:-}" ] && [ -z "${CAS_CLOVER_PLU
   if [ -n "$_row" ]; then
     CLOVER_SECURITY_KURA_PLUGIN_CLIENT_ID="$(printf '%s' "$_row" | cut -f1)"
     CLOVER_SECURITY_KURA_PLUGIN_CLIENT_SECRET="$(printf '%s' "$_row" | cut -f2)"
-    CLOVER_SECURITY_KURA_PLUGIN_AUTH_URL="$(printf '%s' "$_row" | cut -f3)"
-    _url="$(printf '%s' "$_row" | cut -f4)"
-    CLOVER_SECURITY_KURA_PLUGIN_SERVER_URL="$(printf '%s' "$_url" | sed -E 's#^([a-zA-Z][a-zA-Z0-9+.-]*://[^/]+).*#\1#')"
-    [ -n "$CLOVER_SECURITY_KURA_PLUGIN_AUTH_URL" ] || CLOVER_SECURITY_KURA_PLUGIN_AUTH_URL="https://auth.cloversec.io"
-    export CLOVER_SECURITY_KURA_PLUGIN_CLIENT_ID CLOVER_SECURITY_KURA_PLUGIN_CLIENT_SECRET CLOVER_SECURITY_KURA_PLUGIN_SERVER_URL CLOVER_SECURITY_KURA_PLUGIN_AUTH_URL
+    export CLOVER_SECURITY_KURA_PLUGIN_CLIENT_ID CLOVER_SECURITY_KURA_PLUGIN_CLIENT_SECRET
+    # An endpoint the environment already names (under either prefix) stays:
+    # the found pair supplies only what is missing.
+    if [ -z "${CLOVER_SECURITY_KURA_PLUGIN_AUTH_URL:-}${CAS_CLOVER_PLUGIN_AUTH_URL:-}" ]; then
+      CLOVER_SECURITY_KURA_PLUGIN_AUTH_URL="$(printf '%s' "$_row" | cut -f3)"
+      [ -n "$CLOVER_SECURITY_KURA_PLUGIN_AUTH_URL" ] || CLOVER_SECURITY_KURA_PLUGIN_AUTH_URL="https://auth.cloversec.io"
+      export CLOVER_SECURITY_KURA_PLUGIN_AUTH_URL
+    fi
+    if [ -z "${CLOVER_SECURITY_KURA_PLUGIN_SERVER_URL:-}${CAS_CLOVER_PLUGIN_SERVER_URL:-}" ]; then
+      _url="$(printf '%s' "$_row" | cut -f4)"
+      # An MCP url names the MCP endpoint, so only its origin is the API.
+      CLOVER_SECURITY_KURA_PLUGIN_SERVER_URL="$(printf '%s' "$_url" | sed -E 's#^([a-zA-Z][a-zA-Z0-9+.-]*://[^/]+).*#\1#')"
+      export CLOVER_SECURITY_KURA_PLUGIN_SERVER_URL
+    fi
   fi
 fi
 
@@ -448,8 +512,11 @@ $deny_reasons"
     fi
     # The update check sessionStart runs (setup.sh), for a chat whose
     # sessionStart never ran: the binary checks once per chat and returns at
-    # once otherwise. Beside the audit, under the same cap, and silent.
-    printf '%s' "$IN" | capped "$INJECT_BUDGET" "$BIN" cursor-prompt-check-update >/dev/null 2>&1 &
+    # once otherwise. Beside the audit, under the same cap, and silent. The
+    # Agents-window upkeep already runs detached (above), so it is told to
+    # skip it.
+    printf '%s' "$IN" | CLOVER_AGENTS_WINDOW_UPKEEP=detached \
+      capped "$INJECT_BUDGET" "$BIN" cursor-prompt-check-update >/dev/null 2>&1 &
     update_pid=$!
     prompt_reply() {
       wait "$update_pid" 2>/dev/null

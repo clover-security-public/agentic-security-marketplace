@@ -50,5 +50,7 @@ if /I "%~1"=="shell-executed" set "SUB=cursor-shell-executed"
 if /I "%~1"=="snapshot-working-tree" set "SUB=cursor-snapshot-working-tree"
 if /I "%~1"=="mark-session-edit" set "SUB=cursor-mark-session-edit"
 
-"%BIN%" %SUB%
+rem %2 carries --headless-only from an Agents-window hooks.json entry; the
+rem binary then acts only on the daemon's payload (cursor_agents_window.go).
+"%BIN%" %SUB% %2
 exit /b %ERRORLEVEL%

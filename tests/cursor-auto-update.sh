@@ -110,6 +110,11 @@ if ! grep -q "^cursor-check-update|CURSOR_PLUGIN_ROOT=$PLUGIN_ROOT|CLAUDE_PLUGIN
   echo "ERROR: the refresh was not handed the plugin root and data dir: $(cat "$CALLS")" >&2
   exit 1
 fi
+# The Agents-window upkeep rides on that one launch: no second process.
+if grep -q '^cursor-agents-window-setup|' "$CALLS"; then
+  echo "ERROR: setup.sh launched the binary a second time for the upkeep: $(cat "$CALLS")" >&2
+  exit 1
+fi
 
 # --- 2. A failing refresh must not break session start -----------------------
 : > "$CALLS"

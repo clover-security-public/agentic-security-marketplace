@@ -34,6 +34,8 @@ Clover silently reviews every plan your AI coding agent makes, surfaces the secu
 1. Install the **Clover** plugin from the Cursor plugin marketplace.
 2. Provide your Clover API credentials.
 3. Start planning — Clover reviews every plan in the background.
+4. **Grok Build's Agents window:** setup adds Clover to `~/.cursor/hooks.json`
+   automatically. See [Clover in the Agents window](cursor/README.md#agents-window).
 
 ### Windows
 

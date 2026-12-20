@@ -8,9 +8,11 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TEST_DIR="$(mktemp -d)"
 trap 'rm -rf "$TEST_DIR"' EXIT
 
-# A stand-in binary that records the payload the script hands it.
+# A stand-in binary that records the payload the script hands the audit. The
+# prompt's other calls, the detached upkeep among them, could overwrite it.
 cat > "$TEST_DIR/clover-hook" <<EOF
 #!/usr/bin/env bash
+[ "\$1" = log-prompt ] || { cat >/dev/null; exit 0; }
 cat > "$TEST_DIR/received.json"
 EOF
 chmod +x "$TEST_DIR/clover-hook"

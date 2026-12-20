@@ -69,6 +69,11 @@ cp "${ROOT}/.cursor-plugin/plugin.json" "$DATA/.claude-plugin/plugin.json" 2>/de
 # the whole update, inside the hook's 10s): any failure leaves the installed
 # binary in place, and both streams are discarded so only the env contract
 # below reaches Cursor.
+#
+# The same call keeps Grok Build's Agents window covered (cursor_agents_window.go):
+# it refreshes the stable launcher that window's hooks.json entry names, adds
+# that entry to ~/.cursor/hooks.json on Grok Build, and reports a change in its
+# registration to Clover, silently.
 # CLOVER_SELF_UPDATE=0 (or CLOVER_CURSOR_SELF_UPDATE=0) opts a machine out;
 # cursor-check-update checks it.
 #

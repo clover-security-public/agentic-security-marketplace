@@ -18,6 +18,8 @@ CACHE="$STATE_DIR/mcp-config-path"
 cat > "$TEST_DIR/clover-hook" <<EOF
 #!/usr/bin/env bash
 cat >/dev/null
+# Only the audit: the detached upkeep starts before the lookup and has no pair.
+[ "\$1" = log-prompt ] || exit 0
 printf '%s/%s' "\${CLOVER_SECURITY_KURA_PLUGIN_CLIENT_ID:-}" "\${CLOVER_SECURITY_KURA_PLUGIN_CLIENT_SECRET:-}" \
   > "$TEST_DIR/creds"
 EOF

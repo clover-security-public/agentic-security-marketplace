@@ -231,7 +231,7 @@ without it (a Devin cloud VM is not documented to ship it) still reviews plans.
 | Devin event | Clover action | Claude equivalent |
 |---|---|---|
 | `SessionStart` | `setup` — deploy + verify binary | same |
-| `UserPromptSubmit` | `log-prompt` — prompt audit | same |
+| `UserPromptSubmit` | `log-prompt` — prompt audit, posted by a detached sender (`devin-send-prompt`, one at a time), so the prompt never waits for it | same (async) |
 | `PreToolUse` (`write\|edit\|apply_patch\|write_plan\|exec`) | `review-write` — plan gate | `Edit\|Write\|MultiEdit` → `should-review-plan` |
 | `PostToolUse` (`exec`) | `review-exec` — plan gate for shell writes (see **Exec gate**) | — |
 | — | n/a: the plan is reviewed at `write_plan` | `ExitPlanMode` → `review-plan` |

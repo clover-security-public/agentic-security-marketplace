@@ -57,7 +57,7 @@
     ],
     "stop": [
       {
-        "command": "\"${CURSOR_PLUGIN_ROOT}/cursor/scripts/clover-hook.cmd\" review-plan-stop",
+        "command": "\"${CURSOR_PLUGIN_ROOT}/cursor/scripts/clover-hook.cmd\" review-plan-stop --tool-hooks",
         "timeout": 300,
         "loop_limit": 3
       }

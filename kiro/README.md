@@ -29,7 +29,7 @@ That gives Clover a real plan artifact plus the closest analogue to Claude's
 | Trigger | Subcommand | Blocks |
 |---|---|---|
 | `SessionStart` | `kiro-check-update` | no |
-| `UserPromptSubmit` | `kiro-log-prompt` | no |
+| `UserPromptSubmit` | `kiro-log-prompt`: queues the prompt audit for a detached sender (`kiro-send-prompt`: one at a time, 25s limit) and returns at once | no |
 | `PostFileSave` on `.kiro/specs/**/*.md` | `kiro-capture-spec` | no |
 | `PreTaskExec` | `kiro-pre-task` | **yes** |
 | `PostToolUse` on `shell` | `kiro-tool-used`: for a push or a new pull request, starts a detached branch report (`kiro-log-git-state`, 3s limit) | no |

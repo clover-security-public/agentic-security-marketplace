@@ -11,7 +11,7 @@
 # surface on stderr, which Cursor captures in its cursor.hooks output log.
 #
 # Subcommands (set in hooks.json):
-#   log-prompt        beforeSubmitPrompt -> audit prompt + drop generation marker;
+#   log-prompt        beforeSubmitPrompt -> start the detached prompt audit + drop generation marker;
 #                     a finished implementation review goes back as additional_context
 #   review-plan-stop  stop          -> review plan files this chat wrote this generation,
 #                     then submit the chat's diff for implementation review (silent)
@@ -38,7 +38,16 @@ SUB="${1:-}"
 # only on the daemon's payload, which alone carries cursor_version "headless";
 # elsewhere the plugin's own hook already covers the event.
 HEADLESS_ONLY=""
-for _arg in "$@"; do [ "$_arg" = "--headless-only" ] && HEADLESS_ONLY=1; done
+# --tool-hooks marks the stop entry of a hooks.json that registers the tool
+# hooks (preToolUse / postToolUse): the chat's own edit marks then decide what
+# its stop submits. Cursor may run an older hooks.json from memory after a
+# refresh rewrote it (cursor_plugin_hooks.go); its stop carries no marker, and
+# the binary judges the chat by its working tree instead.
+TOOL_HOOKS=""
+for _arg in "$@"; do
+  [ "$_arg" = "--headless-only" ] && HEADLESS_ONLY=1
+  [ "$_arg" = "--tool-hooks" ] && TOOL_HOOKS=1
+done
 
 # When this launcher started, so the binary's hook_duration log line can report
 # the time spent here before it ran (since_launch_ms). Only bash 5 has the clock
@@ -60,8 +69,10 @@ CODING_AGENT="Cursor"
 CLOVER_FOLLOWUP_PREFIX="Clover security review rejected the plan."
 
 # The prompt waits for log-prompt, so it gets PROMPT_BUDGET seconds from here:
-# the credential search below and the prompt audit both end by then, and the
-# prompt goes through without Clover (fail open) if either runs out.
+# the credential search below ends by then, and so does the audit when it has
+# to post inline (the binary normally hands the post to a detached send and
+# returns at once); the prompt goes through without Clover (fail open) if
+# either runs out.
 HOOK_START="$(date +%s)"
 PROMPT_BUDGET=5
 
@@ -406,9 +417,14 @@ case "$SUB" in
     # submitted for implementation review: silently, since the stop's only
     # output (followup_message) shows in the chat as the developer's own
     # message. A later tool hook or prompt collects the review.
-    submit_impl() { printf '%s' "$IN" | "$BIN" cursor-stop-implementation-review >/dev/null 2>&1 || true; }
+    submit_impl() { printf '%s' "$IN" | "$BIN" cursor-stop-implementation-review ${TOOL_HOOKS:+--tool-hooks} >/dev/null 2>&1 || true; }
     loops="$(printf '%s' "$IN" | jq -r '.loop_count // 0' 2>/dev/null)"
-    new_plans="$(printf '%s' "$IN" | "$BIN" cursor-stop-plans 2>/dev/null)"
+    # CLOVER_CURSOR_STOP_SUBMITS tells cursor-stop-plans that submit_impl
+    # follows, so it starts no submit of its own: an older copy of this script,
+    # which a binary self-update may leave in place, sets nothing and has no
+    # submit_impl, so there the binary submits from a detached process
+    # (cursor-stop-bridge).
+    new_plans="$(printf '%s' "$IN" | CLOVER_CURSOR_STOP_SUBMITS=1 "$BIN" cursor-stop-plans 2>/dev/null)"
     [ -z "$new_plans" ] && { submit_impl; exit 0; }
     if [ "${loops:-0}" -ge 3 ] 2>/dev/null; then
       # Loop guard: stop re-reviewing after repeated denies (belt and braces
@@ -556,11 +572,14 @@ $deny_reasons"
     claude_in="$(jq -nc --arg s "$session" --arg c "$cwd" --arg p "$prompt" \
       --arg an "$AGENT_NAME" --arg ca "$CODING_AGENT" --arg av "$AGENT_VERSION" --argjson rp "$REPORT" \
       '{session_id:$s, cwd:$c, agentName:$an, codingAgent:$ca, agentVersion:$av, prompt:$p} + $rp')"
-    # Fire-and-forget audit; binary stdout suppressed so our protocol JSON
-    # below is the only thing Cursor parses. stderr passes through to Cursor.
-    # CLOVER_HOOK_DEADLINE ends every backend request the binary makes, the
-    # token fetch included, PROMPT_BUDGET seconds after this hook started; a
-    # request it cuts fails open (net.go hookDeadline).
+    # Fire-and-forget audit: the binary writes the prompt to a private file in
+    # the state dir and starts a detached send-prompt that posts it, so the
+    # prompt never waits on the network (prompt_send.go). Binary stdout
+    # suppressed so our protocol JSON below is the only thing Cursor parses.
+    # stderr passes through to Cursor. CLOVER_HOOK_DEADLINE ends every backend
+    # request this process makes, PROMPT_BUDGET seconds after this hook
+    # started: only an inline post, when the send cannot start, makes any; a
+    # request it cuts fails open (net.go hookDeadline). The send keeps its own.
     printf '%s' "$claude_in" | CLOVER_HOOK_DEADLINE="$(( HOOK_START + PROMPT_BUDGET ))" \
       "$BIN" log-prompt >/dev/null || true
     prompt_reply

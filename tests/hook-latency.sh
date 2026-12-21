@@ -56,7 +56,7 @@ chmod +x "$TEST_DIR/fakebin/find"
 
 # --- A mock backend: any POST gets a token, which every endpoint can parse -------
 cat > "$TEST_DIR/backend.py" <<'EOF'
-import http.server, sys, time
+import http.server, os, sys, time
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def reply(self):
@@ -66,6 +66,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # The branch report hangs, as a backend under load would: the hook that
         # starts it must not wait, and the detached send must give up.
         if self.path.endswith("/Hooks/RecordSession"):
+            time.sleep(30)
+        # Once the prompt-audit section below starts, so does the audit.
+        if self.path.endswith("/Hooks/LogPrompt") and os.path.exists(sys.argv[1] + ".hang-prompts"):
             time.sleep(30)
         body = b'{"accessToken":"t","expiresIn":3600}'
         self.send_response(200)
@@ -313,6 +316,33 @@ if [ "$abandoned" -lt 6 ]; then
   FAILED=1
 else
   echo "  detached sends abandoned at the time limit: $abandoned"
+fi
+
+# --- Prompt audits: answered at once, the audit posted detached -----------------
+# Cursor, Copilot, Devin and Kiro wait for their prompt hook (Claude Code and
+# Codex run theirs async). With /Hooks/LogPrompt unanswered, each hook only
+# starts a detached send, so it must return well inside PUBLISH_BUDGET_MS; the
+# send gives up at its request timeout and removes its file.
+touch "$TEST_DIR/port.hang-prompts"
+echo "prompt audits (backend unanswered):"
+publish_timed "cursor log-prompt" cursor_hook log-prompt \
+  '{"conversation_id":"prompt-cursor","generation_id":"g3","prompt":"add a login endpoint","workspace_roots":["'"$WORKSPACE"'"]}'
+publish_timed "copilot log-prompt" copilot_hook
+publish_timed "devin log-prompt" devin_hook
+publish_timed "kiro-log-prompt" kiro_hook
+prompt_sends() { "$REAL_FIND" "$TEST_DIR" -name 'clover-prompt-send-*.sending' -not -path '*/worktrees/*' 2>/dev/null; }
+for _ in $(seq 1 150); do [ -z "$(prompt_sends)" ] && break; sleep 0.2; done
+if [ -n "$(prompt_sends)" ]; then
+  echo "FAIL: a detached prompt send outlived its request timeout: $(prompt_sends)" >&2
+  FAILED=1
+fi
+unlanded=$(hook_logs | grep -c "log-prompt: POST failed" || true)
+if [ "$unlanded" -lt 4 ]; then
+  echo "FAIL: $unlanded of 4 detached prompt sends reached the unanswered LogPrompt" >&2
+  hook_logs | grep "log-prompt" | sed 's/^/    /' >&2 || true
+  FAILED=1
+else
+  echo "  detached prompt sends cut at the request timeout: $unlanded"
 fi
 
 # No hook may walk the home directory, ~/.cursor, or any checkout under it.

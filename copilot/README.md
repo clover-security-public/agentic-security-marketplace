@@ -38,7 +38,7 @@ which Copilot's native events do not match.
 | --- | --- | --- | --- |
 | `sessionStart` | | `copilot-setup` | Tells the model to relay the setup command when credentials are missing |
 | `sessionStart` | | `copilot-check-update` | Starts `copilot plugin update clover@<marketplace>` in the background when the channel has a newer version (at most every 6 hours; `CLOVER_SELF_UPDATE=0` turns it off) |
-| `userPromptSubmitted` | | `copilot-log-prompt` | Records the prompt |
+| `userPromptSubmitted` | | `copilot-log-prompt` | Queues the prompt for a detached sender (`copilot-send-prompt`: one at a time, 25s limit) and returns at once |
 | `preToolUse` | `^exit_plan_mode$` | `copilot-review-plan` | Reviews the session's `plan.md`; denies with Clover's requirements until it passes |
 | `preToolUse` | `^(create\|edit\|apply_patch)$` | `copilot-should-review-plan` | Reviews a Markdown plan written into the workspace |
 | `postToolUse` | `^(bash\|powershell\|.*create_(pull\|merge)_request)$` | `copilot-tool-used` | For a push or a new pull request, starts a detached branch report (`copilot-log-git-state`, 3s limit) and returns at once |

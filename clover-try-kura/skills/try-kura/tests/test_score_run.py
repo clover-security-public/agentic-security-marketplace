@@ -34,11 +34,13 @@ class ScoreRunTest(unittest.TestCase):
         shutil.rmtree(self.root)
 
     def run_dir(self, name, title=None, denials=0, requirements=(), plan_threats=0, code_threats=0, covered=0,
-                timed_out=False, cost=None, considered=True, loaded=True, failed_open=False, reviewed=True):
+                timed_out=False, cost=None, considered=True, loaded=True, failed_open=False, reviewed=True,
+                finished=True):
         path = os.path.join(self.root, name)
         os.makedirs(path)
         with open(os.path.join(path, "meta.json"), "w") as out:
-            json.dump({"task": {"title": title or name}, "runs": {"with": {"timedOut": timed_out, "kuraLoaded": loaded}}}, out)
+            json.dump({"task": {"title": title or name}, "runs": {"with": {
+                "timedOut": timed_out, "kuraLoaded": loaded, "exitCode": 0 if finished else None}}}, out)
         with open(os.path.join(path, "with.kura.log"), "w") as out:
             out.writelines([verdict(False)] * denials + [verdict(True)] * reviewed)
             if failed_open:
@@ -122,21 +124,24 @@ class ScoreRunTest(unittest.TestCase):
 
     def test_tasks_tried_in_an_earlier_round_are_counted_and_never_ranked(self):
         earlier = [self.run_dir("a", title="Add CSV export"), self.run_dir("b", title="Share boards", timed_out=True),
-                   self.run_dir("c", title="Log out", failed_open=True)]
+                   self.run_dir("c", title="Log out", failed_open=True),
+                   self.run_dir("g", title="Search", finished=False, loaded=False, considered=False)]
         found = self.run_dir("d", title="Upload files", requirements=[requirement("o")])
         tried = [arg for run in earlier for arg in ("--tried", run)]
         self.assertEqual(self.select_output(found, self.run_dir("e", title="Webhooks"), *tried)[0], "winner: " + found)
         with open(os.path.join(found, "selection.json")) as note:
             selection = json.load(note)
-        self.assertEqual(selection["chosenFrom"], 5)
+        self.assertEqual(selection["chosenFrom"], 6)
         self.assertEqual([(r["title"], r["summary"], r["winner"]) for r in selection["runs"][2:]], [
             ("Add CSV export", "Kura reviewed it and found nothing to add.", False),
-            ("Share boards", "The run did not finish.", False), ("Log out", "Kura could not review it.", False)])
+            ("Share boards", "The run did not finish.", False), ("Log out", "Kura could not review it.", False),
+            ("Search", "The run did not finish.", False)])
         # A second round with nothing either says what happened with every task.
         self.assertEqual(self.select_output(self.run_dir("f", title="Webhooks 2"), *tried), [
             "nothing found: no task is worth comparing",
             "task Add CSV export: Kura reviewed it and found nothing to add", "task Share boards: the run did not finish",
-            "task Log out: Kura could not review it", "task Webhooks 2: Kura reviewed it and found nothing to add"])
+            "task Log out: Kura could not review it", "task Search: the run did not finish",
+            "task Webhooks 2: Kura reviewed it and found nothing to add"])
 
     def test_select_writes_the_note_into_the_winners_run_dir_only(self):
         runs = [self.run_dir("a", title="Add CSV export"), self.run_dir("b", title="Share boards", denials=1),

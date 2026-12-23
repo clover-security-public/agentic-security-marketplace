@@ -943,7 +943,8 @@ new_case "compete: no second round with under 10 minutes left, or when Kura coul
 printf '#!/usr/bin/env bash\n%s\n' 'echo "{\"status\": \"Found\", \"plans\": [{\"requirements\": [], \"threats\": []}], \"implementation\": []}" > "$2/kura-considered.with.json"' > "$CASE_DIR/considered.sh"
 chmod +x "$CASE_DIR/considered.sh"
 printf '%s\n' '[{"title": "Export CSV", "task": "add a csv export"}]' > "$CASE_DIR/candidates.json"
-CONSIDERED_CMD="$CASE_DIR/considered.sh" runner compete --candidates "$CASE_DIR/candidates.json" --timeout-min 10
+# An explicit --timeout-min (what a second round gets) wins over TRY_KURA_TIMEOUT_SEC.
+TRY_KURA_TIMEOUT_SEC=99999 CONSIDERED_CMD="$CASE_DIR/considered.sh" runner compete --candidates "$CASE_DIR/candidates.json" --timeout-min 10
 assert_equal "exit code" 0 "$CODE"
 assert_equal "the time left" "9 min" "$(line_of "time left")"
 assert_equal "no retry" "" "$(line_of "try again")"
@@ -1077,6 +1078,25 @@ assert_equal "exit code: clover-toggle required" 4 "$CODE"
 [ "$ELAPSED" -lt 20 ] || fail "the baseline session was not stopped early (${ELAPSED}s)"
 [ -d "$CASE_DIR/fakelog/with" ] && fail "the Kura session must not open"
 assert_equal "meta strategy switched" clover-toggle "$(json "$RUN_DIR/meta.json" 'd["strategy"]')"
+
+new_case "interactive --fresh-plan: the Kura session first, then the baseline, one after the other"
+HEADLESS=0 run_pair --task-file "$CASE_DIR/task.txt" --title t --source text --fresh-plan
+assert_equal "exit code" 0 "$CODE"
+assert_equal "Kura first" yes "$(sequential with without)"
+assert_contains "says the order" "$ERR" "with Kura, then without"
+assert_equal "two sessions opened" 2 "$(grep -vc -- '^--close ' "$CASE_DIR/fakelog/terminal-calls")"
+
+new_case "interactive --fresh-plan: Kura in the baseline session keeps the finished Kura run"
+FAKE_KURA=always HEADLESS=0 run_pair --task-file "$CASE_DIR/task.txt" --title t --source text --fresh-plan
+assert_equal "exit code: clover-toggle required" 4 "$CODE"
+assert_equal "the Kura run is kept" 0 "$(cat "$RUN_DIR/.runner/with.exitCode")"
+[ -f "$RUN_DIR/.runner/without.exitCode" ] && fail "the baseline must be reset"
+assert_contains "says only the baseline runs again" "$ERR" "The Kura run is kept"
+assert_equal "meta strategy switched" clover-toggle "$(json "$RUN_DIR/meta.json" 'd["strategy"]')"
+FAKE_KURA=always runner run --run-dir "$RUN_DIR" --which without
+assert_equal "baseline exit code" 0 "$CODE"
+runner finish --run-dir "$RUN_DIR"
+assert_equal "finish exit code" 0 "$CODE"
 
 new_case "interactive: no terminal can be opened, so the command is printed for the user"
 FAKE_TERMINAL_FAIL=1 HEADLESS=0 run_pair --task-file "$CASE_DIR/task.txt" --title t --source text
@@ -1678,6 +1698,17 @@ TRY_KURA_STRATEGY=clover-toggle runner prepare --task-file "$CASE_DIR/task.txt" 
 FAKE_KURA=always runner run --run-dir "$RUN_DIR" --which with
 assert_equal "exit code" 0 "$CODE"
 assert_equal "old prompt" "$(cat "$RUN_DIR/task.md")" "$(prompt_of with)"
+assert_not_contains "no warning about the order" "$ERR" "the baseline has not run yet"
+runner run --run-dir "$RUN_DIR" --which both
+assert_contains "both at once is refused, Kura first named" "$ERR" "run the Kura run (--which with), then the baseline"
+# clover-toggle, Kura first: then the baseline with Kura off, then finish.
+FAKE_KURA=always runner run --run-dir "$RUN_DIR" --which without
+assert_equal "baseline exit code" 0 "$CODE"
+assert_equal "Kura first" yes "$(sequential with without)"
+runner finish --run-dir "$RUN_DIR"
+assert_equal "finish exit code" 0 "$CODE"
+[ -f "$RUN_DIR/report.html" ] || fail "no report"
+assert_equal "the Kura run kept" 0 "$(json "$RUN_DIR/meta.json" 'd["runs"]["with"]["exitCode"]')"
 
 # ---------------------------------------------------------------------------
 for mode in headless interactive; do

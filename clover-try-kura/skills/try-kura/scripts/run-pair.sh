@@ -23,7 +23,8 @@
 # Strategies (prepare decides, prints "strategy: <s>"):
 #   per-run-settings  Kura can be switched off for one run with --settings
 #                     enabledPlugins, so one call runs both (run --which both):
-#                     the baseline, then the Kura run (in parallel with --fresh-plan).
+#                     the baseline, then the Kura run. With --fresh-plan the Kura run comes first
+#                     (interactive: one session after the other; headless: both at once).
 #   clover-toggle     The organization enforces Kura through managed settings,
 #                     which a per-run setting cannot override. The user sets
 #                     "When to intervene" to Off in Clover, the baseline runs
@@ -56,14 +57,14 @@
 #                              (default: kura_considered.py)
 #   TRY_KURA_NO_OPEN=1         do not open the report or the Kura on/off page (open-settings prints its URL)
 #   TRY_KURA_PERMISSION_MODE   auto (interactive full) / acceptEdits (headless full) / plan (plan) by default; or default
-#   TRY_KURA_TIMEOUT_SEC       per-run timeout in seconds, compete's total one (overrides --timeout-min)
+#   TRY_KURA_TIMEOUT_SEC       per-run timeout in seconds, compete's total one (overrides --timeout-min, except compete's)
 #   TRY_KURA_STRATEGY          force per-run-settings or clover-toggle
 #   TRY_KURA_HEADLESS=1        same as prepare --headless
 #   TRY_KURA_TERMINAL_CMD      opens a session script in a new terminal (default: open_terminal.sh)
 #   TRY_KURA_SESSION_START_SEC  seconds before a session that has not started gets its command printed (default 30)
 #   TRY_KURA_OPEN_CMD          opens the report (default: open, or xdg-open)
 #
-# Interactive (the default): each run is a normal `claude` session in its own
+# Interactive (the script's default; the skill passes --headless unless asked): each run is a normal `claude` session in its own
 # terminal window, in its worktree, started with the task prompt and the same
 # settings, tools and permission mode; the user works in it and ends it with
 # /exit, and the runner waits for that. Its transcript is the session's own
@@ -1257,7 +1258,7 @@ kura_run_validity() {
   local lines
   lines="$(python3 "$SKILL_DIR/scripts/kura_log.py" failed-open "$RUN_DIR/with.kura.log")" && return 0
   echo "$lines"
-  echo "try-kura: the Kura run is not valid: Kura could not review it, so it went on unreviewed. Rerun only the Kura side (run --run-dir $RUN_DIR --which with); it starts from the same seed plan." >&2
+  echo "try-kura: the Kura run is not valid: Kura could not review it, so it went on unreviewed. Rerun only the Kura side (run --run-dir $RUN_DIR --which with)$([ "${CFG_SEED_PLAN:-true}" != false ] && echo "; it starts from the same seed plan")." >&2
 }
 
 # run_interactive <name> <prompt file> <watch> [VAR=value...] -- <claude args>... —
@@ -1399,7 +1400,11 @@ run_cmd() {
   local names=("$which")
   if [ "$which" = both ]; then
     if [ "$CFG_STRATEGY" = clover-toggle ]; then
-      echo "try-kura: this run dir uses the clover-toggle strategy: run the baseline (--which without) with Kura's enforcement Off in Clover, then the Kura run (--which with) with it back On" >&2
+      if [ "${CFG_SEED_PLAN:-true}" = false ]; then
+        echo "try-kura: this run dir uses the clover-toggle strategy: run the Kura run (--which with), then the baseline (--which without) with Kura's enforcement Off in Clover, then set it back On" >&2
+      else
+        echo "try-kura: this run dir uses the clover-toggle strategy: run the baseline (--which without) with Kura's enforcement Off in Clover, then the Kura run (--which with) with it back On" >&2
+      fi
       exit 2
     fi
     names=(without with)
@@ -1419,7 +1424,7 @@ run_cmd() {
     kura_preflight
   fi
 
-  local r pids=()
+  local r pids=() kura_first=false
   for r in "${names[@]}"; do
     reset_run "$r"
   done
@@ -1436,6 +1441,12 @@ run_cmd() {
       seed_with || { trap - INT TERM; write_meta; exit 1; }
       run_one with
     fi
+  elif [ "$which" = both ] && [ "${CFG_INTERACTIVE:-false}" = true ]; then
+    # Each run writes its own plan: the Kura session first, then the baseline, never two sessions at once.
+    kura_first=true
+    echo "try-kura: running '$CFG_TITLE' — with Kura, then without (each writes its own plan) — run dir: $RUN_DIR" >&2
+    run_one with
+    run_one without
   else
     echo "try-kura: running '$CFG_TITLE' — ${names[*]} (timeout $((CFG_TIMEOUT_SEC / 60)) min each) — run dir: $RUN_DIR" >&2
     for r in "${names[@]}"; do
@@ -1448,13 +1459,18 @@ run_cmd() {
 
   if [ -f "$STATE/without.kuraLeak" ]; then
     # A baseline run alone (compete's winner) keeps its finished Kura side: only the baseline reruns.
+    # So does a Kura run that finished before the baseline started.
     local resets=(without with)
-    [ "$which" = without ] && resets=(without)
+    [ "$which" = without ] || [ "$kura_first" = true ] && resets=(without)
     for r in "${resets[@]}"; do
       reset_run "$r"
     done
     set_strategy clover-toggle
-    echo "try-kura: Kura was loaded in the baseline run although it was switched off for that run: your organization enforces it, so a per-run setting cannot turn it off. Both runs were stopped and reset; this run dir now uses the clover-toggle strategy (set \"When to intervene\" to Off in Clover, run --which without, set it back On, run --which with, then finish)." >&2
+    if [ "${#resets[@]}" -eq 1 ]; then
+      echo "try-kura: Kura was loaded in the baseline run although it was switched off for that run: your organization enforces it, so a per-run setting cannot turn it off. The baseline was stopped and reset. The Kura run is kept. This run dir now uses the clover-toggle strategy (set \"When to intervene\" to Off in Clover, run --which without, set it back On, then finish)." >&2
+    else
+      echo "try-kura: Kura was loaded in the baseline run although it was switched off for that run: your organization enforces it, so a per-run setting cannot turn it off. Both runs were stopped and reset; this run dir now uses the clover-toggle strategy (set \"When to intervene\" to Off in Clover, run --which without, set it back On, run --which with, then finish)." >&2
+    fi
     echo "run dir: $RUN_DIR"
     echo "strategy: clover-toggle"
     echo "settings: ${CFG_SETTINGS_URL:-unknown}"
@@ -1774,12 +1790,12 @@ open_settings_cmd() {
 # "try again: <options>" for one second round with other tasks (what is left as its --timeout-min, and the tried run
 # dirs as --tried, which its winner's selection.json counts but never ranks), or "stop: <why>".
 compete_cmd() {
-  local candidates="" timeout_min=60 tried=() pass=() self="${BASH_SOURCE[0]}"
+  local candidates="" timeout_min=60 timeout_given=false tried=() pass=() self="${BASH_SOURCE[0]}"
   while [ $# -gt 0 ]; do
     case "$1" in
       --candidates) need_value "$@"; candidates="${2:-}"; shift 2 ;;
-      --timeout-min) need_value "$@"; timeout_min="${2:-}"; shift 2 ;;
-      --tried) need_value "$@"; [ -f "${2:-}/score.json" ] || die "--tried ${2:-} is not a scored run dir"; tried+=(--tried "$2"); shift 2 ;;
+      --timeout-min) need_value "$@"; timeout_min="${2:-}"; timeout_given=true; shift 2 ;;
+      --tried) need_value "$@"; [ -f "${2:-}/meta.json" ] || die "--tried ${2:-} is not a try-kura run dir"; tried+=(--tried "$2"); shift 2 ;;
       --mode|--model|--allow-tool) need_value "$@"; pass+=("$1" "${2:-}"); shift 2 ;;
       --user-settings|--no-user-settings|--keep-user-memory|--no-prompt-cache|--no-tests) pass+=("$1"); shift ;;
       -h|--help) usage ;;
@@ -1788,7 +1804,9 @@ compete_cmd() {
   done
   [ -f "$candidates" ] || die "compete needs --candidates <file>"
   case "$timeout_min" in ''|*[!0-9]*|0) die "--timeout-min must be a whole number of minutes" ;; esac
-  local started=$SECONDS total_sec="${TRY_KURA_TIMEOUT_SEC:-$((timeout_min * 60))}" work
+  # An explicit --timeout-min (a second round's time left) wins over TRY_KURA_TIMEOUT_SEC.
+  local started=$SECONDS total_sec=$((timeout_min * 60)) work
+  [ "$timeout_given" = false ] && [ -n "${TRY_KURA_TIMEOUT_SEC:-}" ] && total_sec="$TRY_KURA_TIMEOUT_SEC"
   local half_sec=$((total_sec > 1 ? total_sec / 2 : 1))
   work="$(mktemp -d "${TMPDIR:-/tmp}/try-kura-compete.XXXXXX")" || die "cannot make a temporary directory"
   # One task file per candidate (task<n>.txt) and its prepare options, one per line (args<n>), at most 3.
@@ -1894,7 +1912,8 @@ PY
         elif [ "$left" -lt 600 ]; then
           echo "stop: too little time is left for other tasks"
         else
-          for dir in "${measured[@]}"; do tried+=(--tried "$dir"); done
+          # Every task tried, finished or not: the second round counts them all.
+          for dir in "${dirs[@]}"; do tried+=(--tried "$dir"); done
           echo "try again: --timeout-min $((left / 60))$(printf ' %q' "${tried[@]}")"
         fi ;;
     esac
@@ -1920,7 +1939,11 @@ all_cmd() {
   prepare "$@"
   load_config "$RUN_DIR"
   if [ "$CFG_STRATEGY" = clover-toggle ]; then
-    echo "try-kura: clover-toggle required: $CFG_STRATEGY_REASON. The run dir is prepared; set \"When to intervene\" to Off in Clover, run --which without, set it back On, run --which with, then finish." >&2
+    if [ "${CFG_SEED_PLAN:-true}" = false ]; then
+      echo "try-kura: clover-toggle required: $CFG_STRATEGY_REASON. The run dir is prepared; run --which with, set \"When to intervene\" to Off in Clover, run --which without, set it back On, then finish." >&2
+    else
+      echo "try-kura: clover-toggle required: $CFG_STRATEGY_REASON. The run dir is prepared; set \"When to intervene\" to Off in Clover, run --which without, set it back On, run --which with, then finish." >&2
+    fi
     exit "$EXIT_TOGGLE"
   fi
   # run_cmd exits on its own for the clover-toggle switch (4) and on errors.

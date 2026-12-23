@@ -2038,7 +2038,8 @@ def build_data(run_dir):
                                                     if isinstance(runs_meta.get(side), dict) else None
                                                     for side in ("without", "with")},
                                           kura_reviewed=kura_review_clean(runs["with"]),
-                                          baseline_cut=baseline["status"] == "timed_out"),
+                                          baseline_cut=isinstance(runs_meta.get("without"), dict) and
+                                          runs_meta["without"].get("timedOut") is True),
         # Why Kura's review details could not be fetched (kura_considered.py), or None.
         "kuraConsideredSkipped": considered_skip_reason(run_dir),
         # Review steps of the Kura run that failed open (e.g. the backend did not answer): the comparison is not valid.

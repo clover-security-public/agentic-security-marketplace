@@ -657,6 +657,16 @@ class SeededPlanTest(unittest.TestCase):
         self.assertIsNone(build_report.build_data(fixture("live-full"))["runs"]["with"]["seed"])
         self.assertIsNone(build_report.build_data(fixture("live-full"))["runs"]["without"]["seed"])
 
+    def test_runs_that_each_wrote_a_plan_are_never_said_to_share_one(self):
+        # The Kura run first, each writing its own plan (prepare --fresh-plan): no claim of a shared plan, and Kura's
+        # plan changes are only within its own run.
+        data = build_report.build_data(fixture("live-full"))
+        text = render_page(data)["text"]
+        for claim in ("baseline\u2019s plan", "baseline's plan", "seeded", "Plan sent to Kura"):
+            self.assertNotIn(claim, text)
+        diff_from = data["runs"]["with"]["planDiffFrom"]
+        self.assertTrue(diff_from is None or diff_from["label"].startswith("Reviewed by Kura"))
+
 
 class PlanSectionTest(unittest.TestCase):
     """The Plan section credits Kura only with what it did: the baseline's own plan edits are not shown as a
@@ -2231,6 +2241,23 @@ class KuraConsideredTest(unittest.TestCase):
         self.assertNotIn("without.", cut["sides"][0]["text"])
         for claim in ("Fixed after Kura asked", "not done", "The run without Kura did not do this"):
             self.assertNotIn(claim, page["text"])
+
+    def test_a_cut_off_baseline_without_its_stream_is_still_cut_off(self):
+        with TempRunDir("full") as run_dir:
+            with open(os.path.join(run_dir, "meta.json")) as source:
+                meta = json.load(source)
+            meta["runs"]["without"]["timedOut"] = True
+            for name, content in (("meta.json", meta), ("outcomes.json", {"requirements": [judged("Check it", False, True)]}),
+                                  ("kura-considered.with.json", considered_session(requirement_row("Check it", "Must", "High")))):
+                with open(os.path.join(run_dir, name), "w") as out:
+                    json.dump(content, out)
+            os.remove(os.path.join(run_dir, "without.jsonl"))
+            data = build_report.build_data(run_dir)
+        self.assertEqual(data["runs"]["without"]["status"], "missing")
+        self.assertIsNone(data["kuraConsidered"]["items"][0]["outcomes"]["without"]["handled"])
+        # Metadata that is not an object for the baseline still builds a report.
+        meta["runs"]["without"] = "broken"
+        self.assertIsNotNone(self.build(full=True, extra={"meta.json": meta})["kuraConsidered"])
 
     def test_the_item_split(self):
         # changed: raised in the Kura run, done only there. bonus: raised only by the baseline's watch-only review,

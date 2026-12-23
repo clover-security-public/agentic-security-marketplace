@@ -99,6 +99,8 @@ def score(run_dir):
             "reviewed": bool(log["plan"]["verdicts"] or (code_checks["accepted"] and code_checks["completed"]) or
                              _items(session.get("plans")) or code),
             "reviewPending": code_checks["accepted"] > code_checks["completed"],
+            # False: the Kura run never ended (meta.json has no exit code for it).
+            "finished": not ("exitCode" in run and run["exitCode"] is None),
             # Not a fair candidate: Kura was not loaded, or a review failed open (Clover did not answer).
             "valid": run.get("kuraLoaded") is True and
             not kura_log.failed_open_lines(os.path.join(run_dir, "with.kura.log"))}
@@ -147,6 +149,8 @@ def found_nothing(metrics):
 
 def nothing_line(metrics):
     """Why a run with no finding has none: only what is true of that run."""
+    if not metrics.get("finished", True):
+        return "the run did not finish"
     if not metrics["valid"]:
         return "Kura could not review it"
     if metrics["timedOut"]:

@@ -1,7 +1,7 @@
 ---
 name: try-kura
-description: Shows what the Kura (Clover) plugin adds on the user's own code. With no task given, it runs up to 3 candidate tasks with Kura at once in the background, keeps the one where Kura did the most, runs that task again without Kura, and opens a before/after report; with a task given, it runs that task twice (interactive sessions, or --headless). Use only when the user runs /clover-try-kura:try-kura (or /try-kura) or asks to try or compare Kura with and without on a task.
-argument-hint: "[JIRA-KEY | task description] (none: the skill picks the task)"
+description: Shows what the Kura (Clover) plugin adds on the user's own code. With no task given, it runs up to 3 candidate tasks with Kura at once in the background, keeps the one where Kura did the most, runs that task again without Kura, and opens a before/after report; with a task given, it runs that task twice, with Kura first, in the background (or in terminal windows with --interactive). Use only when the user runs /clover-try-kura:try-kura (or /try-kura) or asks to try or compare Kura with and without on a task.
+argument-hint: "[JIRA-KEY | task description] [--interactive] (none: the skill picks the task)"
 ---
 
 # try-kura
@@ -12,7 +12,7 @@ Run a task twice, from the same commit (the remote's default branch, `origin/HEA
 - Short, everyday words; no jargon; no file or class names unless the user needs them to act.
 - One or two sentences per point; no preambles, setup explanations or recaps.
 
-Each run is an interactive `claude` session that `run-pair.sh` opens in a new terminal window, in that run's worktree, started with the task prompt in auto permission mode (`--permission-mode auto`; `TRY_KURA_PERMISSION_MODE` overrides it). `git add`, `git commit`, `git push`, `gh` and `git remote` stay denied in auto mode. The user works in it as usual and types `/exit` when the run is done; `run-pair.sh` waits for that, then moves on. You never answer inside those sessions: tell the user what to do at each step. If the output of a background `run` shows `session command (<run>): bash <script>`, no window could open: give the user that command to run in a terminal. `prepare --headless` runs both as `claude -p` in the background instead.
+With a task given, both runs go in the background (`prepare --headless`, `claude -p`, up to 30 minutes each) unless the user asks to watch or work in them ("interactive", "in a terminal", or `--interactive` in the arguments; `--headless` there changes nothing; neither flag is part of the task). Then each run is an interactive `claude` session that `run-pair.sh` opens in a new terminal window, in that run's worktree, started with the task prompt in auto permission mode (`--permission-mode auto`; `TRY_KURA_PERMISSION_MODE` overrides it). `git add`, `git commit`, `git push`, `gh` and `git remote` stay denied in auto mode. The user works in it as usual and types `/exit` when the run is done; `run-pair.sh` waits for that, then moves on. You never answer inside those sessions: tell the user what to do at each step. If the output of a background `run` shows `session command (<run>): bash <script>`, no window could open: give the user that command to run in a terminal.
 
 ## 1. Preflight
 
@@ -56,10 +56,10 @@ The runs get file tools and read-only `git` commands, and also keep whatever you
 Run in the foreground, from the repo root (it takes seconds and starts no agent):
 
 ```
-"$SKILL_DIR/scripts/run-pair.sh" prepare --task-file <file> --title "<title>" --source <jira|text|suggested> [--key <KEY>] --mode full [--allow-tool "<spec>"]...
+"$SKILL_DIR/scripts/run-pair.sh" prepare --task-file <file> --title "<title>" --source <jira|text|suggested> [--key <KEY>] --mode full --fresh-plan [--allow-tool "<spec>"]...
 ```
 
-The Kura run starts from the baseline's original plan, the first version it wrote, taken from its transcript even if it edited the plan later (written unchanged, then revised only if Kura asks), so the two plans differ only by Kura's review; it therefore runs after the baseline. Add `--fresh-plan` only if the user wants each run to write its own plan. Add `--user-settings` or `--keep-user-memory` only if the user asked for them (step 2). Add `--headless` only if the user wants the runs in the background without working in them. Add `--no-tests` when the user runs `/clover-try-kura:try-kura --no-tests` or says "without tests" or "skip tests": pass it to `prepare`, `run` and `compete` (the only commands that take it). Both prompts then say not to run tests and to build at most once. Add `--model <id>` only if the user asks for a specific model. Add `--no-prompt-cache` only if the user asks for it: both runs then skip Anthropic's prompt cache, so neither reuses the other's, at about 2–3× the cost. Read `run dir:`, `strategy:`, `strategy reason:` and `settings:` from the output. `R` below is `"$SKILL_DIR/scripts/run-pair.sh"` and `D` the run dir.
+Always pass `--fresh-plan`: each run writes its own plan, and the Kura run goes first, then the baseline, as when the skill picks the task. Add `--user-settings` or `--keep-user-memory` only if the user asked for them (step 2). Pass `--headless` unless the user asked for interactive runs (above). Add `--no-tests` when the user runs `/clover-try-kura:try-kura --no-tests` or says "without tests" or "skip tests": pass it to `prepare`, `run` and `compete` (the only commands that take it). Both prompts then say not to run tests and to build at most once. Add `--model <id>` only if the user asks for a specific model. Add `--no-prompt-cache` only if the user asks for it: both runs then skip Anthropic's prompt cache, so neither reuses the other's, at about 2–3× the cost. Read `run dir:`, `strategy:`, `strategy reason:` and `settings:` from the output. `R` below is `"$SKILL_DIR/scripts/run-pair.sh"` and `D` the run dir.
 
 ## 4b. Compete (no task given)
 
@@ -77,44 +77,47 @@ It prepares each task from one base commit (each with its own run dir, worktree 
 
 Otherwise read its output: one `chosen` line and up to two `not chosen` lines (task and what Kura did), then `strategy:`, `settings:` and `run dir:` (the winner, `D`). Say in two lines which task was kept and why, in plain words. Then run the winner's baseline, headless:
 - `per-run-settings`: `R run --run-dir D --which without && R finish --run-dir D` in the background.
-- `clover-toggle`: follow 5b for the baseline only (the Clover page, whose switch is the one question you ask, right before the baseline, or the pause when its tool is already loaded; **Observed** counts as off), then have the user switch it back **On** (or resume the pause) before anything else, then `R finish --run-dir D`. The Kura run already ran: never run it again. If the `per-run-settings` baseline exits with code 4 (the org enforces Kura after all), only the baseline was reset: continue with the `clover-toggle` line on the same run dir.
+- `clover-toggle`: follow 5b from step 3, for the baseline only (the Clover page, whose switch is the one question you ask, right before the baseline, or the pause when its tool is already loaded; **Observed** counts as off), then have the user switch it back **On** (or resume the pause) before anything else, then `R finish --run-dir D`. The Kura run already ran: never run it again. If the `per-run-settings` baseline exits with code 4 (the org enforces Kura after all), only the baseline was reset: continue with the `clover-toggle` line on the same run dir.
 
 Then 6.
 
 ## 5a. Strategy `per-run-settings`
 
-Kura can be switched off for the baseline run alone, so one call runs the baseline session, then the Kura session from its plan (both at once with `--fresh-plan`). Run with the Bash tool and `run_in_background: true`:
+Kura can be switched off for the baseline run alone, so one call runs the Kura session, then the baseline session (with `--headless`, both at once). Run with the Bash tool and `run_in_background: true`:
 
 ```
 R run --run-dir D --which both && R finish --run-dir D
 ```
 
-Tell the user in one or two sentences: a window opens without Kura; work there and type `/exit` when done; then a second window opens with Kura; `/exit` it too and the report opens. With `--headless`, say instead that it runs in the background (about 20–60 min) and they can keep working here.
+Tell the user in one sentence that both runs go in the background, up to 30 minutes each, and they can keep working here. With interactive runs, say instead: a window opens with Kura; work there and type `/exit` when done; then a second window opens without Kura; `/exit` it too and the report opens.
 
-If it exits with code 4, Kura was still loaded in the baseline (the org enforces it after all): the script stopped both runs within seconds and switched the run dir to `clover-toggle`. Tell the user and continue with 5b on the same run dir.
+If it exits with code 4, Kura was still loaded in the baseline (the org enforces it after all): the script stopped the baseline within seconds and switched the run dir to `clover-toggle`. Tell the user and continue with 5b on the same run dir: from step 3 when the output says the Kura run is kept, else from step 1.
 
-**Clover must answer Kura.** Kura fails open, so a Kura run while Clover does not answer goes unreviewed and would look like a review that found nothing. Before any Kura run, `run` asks Kura's own binary whether Clover answers (retrying for about a minute) and exits with code 5, starting and resetting nothing, if it still does not: tell the user in one line that Clover is not answering Kura right now and to run the skill again in a few minutes, and stop. If `run` prints `kura review not valid:` after the Kura run, tell the user right away that the Kura run is not valid (Kura could not review: Clover did not answer) and offer to rerun only the Kura side, from the same seed plan: `R run --run-dir D --which with && R finish --run-dir D`.
+**Clover must answer Kura.** Kura fails open, so a Kura run while Clover does not answer goes unreviewed and would look like a review that found nothing. Before any Kura run, `run` asks Kura's own binary whether Clover answers (retrying for about a minute) and exits with code 5, starting and resetting nothing, if it still does not: tell the user in one line that Clover is not answering Kura right now and to run the skill again in a few minutes, and stop. If `run` prints `kura review not valid:` after the Kura run, tell the user right away that the Kura run is not valid (Kura could not review: Clover did not answer) and offer to rerun only the Kura side: `R run --run-dir D --which with && R finish --run-dir D`.
 
 ## 5b. Strategy `clover-toggle`
 
-The organization enforces Kura through managed settings, so it cannot be switched off for one run. The baseline needs Kura's review paused for this developer while it runs, then resumed for the Kura run. The runs go one after the other, so it takes about twice as long: about 20–60 min for full, 2–5 min for plan.
+The organization enforces Kura through managed settings, so it cannot be switched off for one run. The runs go one after the other, Kura first: the Kura run, then Kura's review switched off for this developer while the baseline runs, then switched back on. It takes about twice as long: about 20–60 min.
 
 Switching Kura off on its Clover page is the normal path. The one exception is a shortcut: if `pause_kura_review` is already loaded in this session (never search for it or start a sign-in), use the pause below instead; if any pause call fails, go to the page without a word about why. Never mention another plugin.
 
 **Clover page (normal path).**
-1. Do not ask whether to proceed: run `R open-settings --run-dir D --to off` at once. It opens Kura's on/off page in the user's system browser (Chrome if installed) and prints its URL (`unknown`: it names the page in Clover instead). In the same message, give its URL, ask the user to set **When to intervene** to **Off** and to tell you when it is, and add one line: this setting may apply to their whole Clover organization, so keep the window short. That confirmation is the only question.
-2. Run the baseline in the background (`run_in_background: true`): `R run --run-dir D --which without`. Tell the user the baseline session opens in a new terminal window: work with Claude there and type `/exit` when it is done.
-3. When it ends, whatever the result, run `R open-settings --run-dir D --to on` and ask them to set it back **On** and confirm before anything else; then `R preflight --run-dir D` (exit 5: as in "Clover must answer Kura").
-4. Run the Kura run in the background: `R run --run-dir D --which with && R finish --run-dir D`. Tell the user the Kura session opens in a new window, from the baseline's plan; `/exit` it when done and the report opens.
+1. Run the Kura run in the background (`run_in_background: true`): `R run --run-dir D --which with`. It first checks that Clover answers Kura (exit 5: as in "Clover must answer Kura"). Tell the user it runs in the background, up to 30 minutes, and they can keep working (interactive: the Kura session opens in a new terminal window; work with Claude there and type `/exit` when it is done).
+2. When it ends, if it printed `kura review not valid:`, tell the user right away that the Kura run is not valid (Kura could not review: Clover did not answer) and offer to rerun it (`R run --run-dir D --which with`) before anything is switched off. Never ask to switch Kura off for an invalid Kura run.
+3. Do not ask whether to proceed: run `R open-settings --run-dir D --to off` at once. It opens Kura's on/off page in the user's system browser (Chrome if installed) and prints its URL (`unknown`: it names the page in Clover instead). In the same message, give its URL, ask the user to set **When to intervene** to **Off** and to tell you when it is, and add one line: this setting may apply to their whole Clover organization, so keep the window short. That confirmation is the only question.
+4. Run the baseline in the background: `R run --run-dir D --which without`. Tell the user it runs in the background, up to 30 minutes (interactive: the baseline session opens in a new terminal window; `/exit` it when done).
+5. When it ends, whatever the result, run `R open-settings --run-dir D --to on` and ask them to set it back **On** and confirm before anything else.
+6. Then `R finish --run-dir D`: the report opens.
 
 Never open this page yourself with a browser tool (the built-in browser pane or Claude in Chrome): the script opens it, and you only tell the user what to switch.
 
 **Pause (shortcut, only when `pause_kura_review` is already loaded).** `pause_kura_review` (`minutes`, 1–60), `resume_kura_review` and `get_kura_review_pause` act only on the developer's own Clover login, expire on their own after at most 60 minutes, and Claude Code asks the developer before each call.
-1. Say in one sentence that Kura's review will be paused only for them, for at most 60 minutes, and that their prompts are still logged.
-2. Call `pause_kura_review` with `minutes: 60`. Show the `email` and `paused_until` it returns. If `email` matches neither their Claude Code account email nor `git config user.email`, the pause may not reach Kura's hooks: call `resume_kura_review`, then switch Kura off on the Clover page (page steps 1–4) instead.
-3. Run the baseline as in page step 2. If it is still running when 45 minutes have passed since the pause and you are in a turn, call `pause_kura_review` with `minutes: 60` again.
-4. When it ends, whatever the result, call `resume_kura_review` before anything else, then `R preflight --run-dir D`.
-5. Run the Kura run as in page step 4.
+1. Run the Kura run and check it, as in page steps 1–2.
+2. Say in one sentence that Kura's review will be paused only for them, for at most 60 minutes, and that their prompts are still logged.
+3. Call `pause_kura_review` with `minutes: 60`. Show the `email` and `paused_until` it returns. If `email` matches neither their Claude Code account email nor `git config user.email`, the pause may not reach Kura's hooks: call `resume_kura_review`, then switch Kura off on the Clover page (page steps 3–6) instead.
+4. Run the baseline as in page step 4. If it is still running when 45 minutes have passed since the pause and you are in a turn, call `pause_kura_review` with `minutes: 60` again.
+5. When it ends, whatever the result, call `resume_kura_review` before anything else.
+6. Then `R finish --run-dir D`: the report opens.
 
 **Safety: never leave Kura off.** From the switch Off (or the pause) until the user confirms **When to intervene** is back **On** (or `resume_kura_review` succeeds), every way this skill stops — the baseline fails or times out, a command errors, the user aborts, changes the subject or asks to stop — must first ask the user to switch it back On and wait for their confirmation (or call `resume_kura_review`). Do not end your turn with Kura still paused or Off without that. If `resume_kura_review` fails, say the pause still expires on its own at `paused_until`. If the user will not switch the setting back On, say plainly that Kura is not protecting their organization until it is.
 

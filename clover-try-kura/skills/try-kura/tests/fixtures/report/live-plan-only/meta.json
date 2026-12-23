@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "mode": "plan-only",
+  "task": {
+    "source": "text",
+    "key": null,
+    "title": "Admin CSV user import"
+  },
+  "repo": {
+    "name": "demo-app",
+    "baseCommit": "addcf8d1dc091509bce418870d278b906262211c",
+    "baseBranch": "main"
+  },
+  "kuraPluginId": "clover@clover-security-beta",
+  "settingsUrl": "https://app.cloversec.io/agentic-development/coding-agents?tab=coverage",
+  "model": null,
+  "runs": {
+    "without": {
+      "branch": "try-kura/20261202-092235-without",
+      "worktree": "/tmp/try-kura/20261202-092235/worktrees/without",
+      "exitCode": 0,
+      "startedAt": "2026-12-02T09:22:35Z",
+      "endedAt": "2026-12-02T09:23:56Z",
+      "kuraLoaded": true,
+      "timedOut": false
+    },
+    "with": {
+      "branch": "try-kura/20261202-092235-with",
+      "worktree": "/tmp/try-kura/20261202-092235/worktrees/with",
+      "exitCode": 0,
+      "startedAt": "2026-12-02T09:22:35Z",
+      "endedAt": "2026-12-02T09:24:30Z",
+      "kuraLoaded": true,
+      "timedOut": false
+    }
+  }
+}

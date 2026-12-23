@@ -1,0 +1,30 @@
+diff --git a/app/auth/reset.py b/app/auth/reset.py
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/app/auth/reset.py
+@@ -0,0 +1,12 @@
++import secrets
++
++from app.db import users, tokens
++
++
++def request_reset(email):
++    user = users.find(email)
++    if user is None:
++        return 404
++    token = secrets.token_hex(8)
++    tokens.save(user.id, token)
++    return 200
+diff --git a/app/routes.py b/app/routes.py
+index 2222222..3333333 100644
+--- a/app/routes.py
++++ b/app/routes.py
+@@ -1,4 +1,6 @@
+ from app import api
++from app.auth import reset
+
+ api.get("/health")(lambda: "ok")
+-api.get("/version")(lambda: "1")
++api.get("/version")(lambda: "2")
++api.post("/auth/reset")(reset.request_reset)

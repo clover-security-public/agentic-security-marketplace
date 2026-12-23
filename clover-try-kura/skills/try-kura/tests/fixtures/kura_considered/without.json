@@ -1,0 +1,71 @@
+{
+  "agent_session_id": "204bb187-6a12-4bf2-82bc-9549bc4bab62",
+  "plans": [
+    {
+      "coding_plan_id": "3b7fbd47-77e1-4988-b068-d0b3d3b1b2f3",
+      "created_at": "2026-12-09T12:38:51.107534Z",
+      "intervention_mode": "Disabled",
+      "plan_status": "Approved",
+      "requirements": [
+        {
+          "classification": "Optional",
+          "coverage_source": "ReviewContext",
+          "explanation": "Caps how long a guest pass lasts and makes the host choose its areas.",
+          "name": "Bound pass lifetime and privileges",
+          "priority": "High",
+          "priority_reasoning": "Takes the severity of the threat it closes.",
+          "requirement": null,
+          "source_threats": [
+            { "category": "Elevation of Privilege", "threat_level": "High", "title": "Lasting building access via unlimited guest pass creation in GuestPassController" }
+          ],
+          "status": "CoveredByPlan"
+        },
+        {
+          "classification": "Optional",
+          "explanation": "A shared counter makes the limit hold across every copy of the front desk app.",
+          "name": "Shared rate limiting for visitor guest pass creation",
+          "priority": "Medium",
+          "priority_reasoning": "Takes the severity of the threat it closes.",
+          "requirement": null,
+          "source_threats": [],
+          "status": "Pending"
+        }
+      ],
+      "requirements_generated": true,
+      "title": "Plan: Guest pass download endpoint"
+    },
+    {
+      "coding_plan_id": "d7d6313c-7aaa-4866-ba15-c84bfa1fc5ef",
+      "created_at": "2026-12-09T12:55:04.494039Z",
+      "intervention_mode": "Disabled",
+      "plan_status": "Approved",
+      "requirements": [
+        {
+          "classification": "Must",
+          "explanation": "A host cannot give a guest pass an area that the host cannot enter.",
+          "name": "Restrict guest pass area assignment to host permissions",
+          "priority": "High",
+          "priority_reasoning": "Takes the severity of the threat it closes.",
+          "requirement": null,
+          "source_threats": [
+            { "category": "Elevation of Privilege", "threat_level": "High", "title": "Area access elevation via arbitrary area assignment in GuestPassController" }
+          ],
+          "status": "Pending"
+        },
+        {
+          "classification": "Optional",
+          "explanation": "Count guest passes in one shared place, so the limit cannot be passed by switching front desks.",
+          "name": "Shared rate limiting for visitor guest passes",
+          "priority": "Medium",
+          "priority_reasoning": "Takes the severity of the threat it closes.",
+          "requirement": null,
+          "source_threats": [],
+          "status": "Pending"
+        }
+      ],
+      "requirements_generated": true,
+      "title": "Plan: Guest pass download endpoint"
+    }
+  ],
+  "status": "Found"
+}

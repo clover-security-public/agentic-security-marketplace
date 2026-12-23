@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "mode": "full",
+  "strategy": "clover-toggle",
+  "task": {
+    "source": "text",
+    "key": null,
+    "title": "Admin user CSV export"
+  },
+  "repo": {
+    "name": "demo-app",
+    "baseCommit": "addcf8d1dc091509bce418870d278b906262211c",
+    "baseBranch": "main"
+  },
+  "kuraPluginId": "clover@clover-security-beta",
+  "settingsUrl": "https://app.cloversec.io/agentic-development/coding-agents?tab=coverage",
+  "model": null,
+  "plansDirectory": ".try-kura/plans",
+  "runs": {
+    "without": {
+      "branch": "try-kura/20261202-121900-without",
+      "worktree": "/private/var/folders/xx/T/try-kura/20261202-121900/worktrees/without",
+      "exitCode": null,
+      "startedAt": null,
+      "endedAt": null,
+      "timedOut": false,
+      "planFiles": []
+    },
+    "with": {
+      "branch": "try-kura/20261202-121900-with",
+      "worktree": "/private/var/folders/xx/T/try-kura/20261202-121900/worktrees/with",
+      "exitCode": 0,
+      "startedAt": "2026-12-02T10:19:30Z",
+      "endedAt": "2026-12-02T10:21:10Z",
+      "timedOut": false,
+      "planFiles": [
+        "plans/with/plan.md"
+      ]
+    }
+  }
+}

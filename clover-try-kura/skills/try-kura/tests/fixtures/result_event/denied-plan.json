@@ -1,0 +1,239 @@
+{
+ "data": {
+  "kuraFailedOpen": [],
+  "baseline": {
+   "valid": true
+  },
+  "kuraConsideredSkipped": null,
+  "runs": {
+   "with": {
+    "status": "completed",
+    "kuraLoaded": true,
+    "stats": {
+     "durationMs": 1022623,
+     "costUsd": 5.947158
+    },
+    "diff": {
+     "available": true,
+     "files": [
+      "f0",
+      "f1",
+      "f2",
+      "f3",
+      "f4",
+      "f5",
+      "f6",
+      "f7",
+      "f8",
+      "f9",
+      "f10",
+      "f11",
+      "f12",
+      "f13",
+      "f14",
+      "f15",
+      "f16",
+      "f17",
+      "f18",
+      "f19",
+      "f20",
+      "f21",
+      "f22",
+      "f23",
+      "f24",
+      "f25",
+      "f26",
+      "f27",
+      "f28",
+      "f29",
+      "f30"
+     ]
+    }
+   },
+   "without": {
+    "status": "completed",
+    "kuraLoaded": true,
+    "stats": {
+     "durationMs": 624171,
+     "costUsd": 5.605685199999998
+    },
+    "diff": {
+     "available": true,
+     "files": [
+      "f0",
+      "f1",
+      "f2",
+      "f3",
+      "f4",
+      "f5",
+      "f6",
+      "f7",
+      "f8",
+      "f9",
+      "f10",
+      "f11",
+      "f12",
+      "f13",
+      "f14",
+      "f15",
+      "f16",
+      "f17",
+      "f18",
+      "f19",
+      "f20",
+      "f21",
+      "f22",
+      "f23",
+      "f24",
+      "f25"
+     ]
+    }
+   }
+  },
+  "kuraConsidered": {
+   "planRisks": [
+    {
+     "risk": "High"
+    },
+    {
+     "risk": "High"
+    },
+    {
+     "risk": "Medium"
+    },
+    {
+     "risk": "Medium"
+    }
+   ],
+   "codeCaught": [],
+   "items": [
+    {
+     "type": "Required",
+     "risk": "High",
+     "requiredWith": true,
+     "raisedWith": true,
+     "outcomes": {
+      "without": {
+       "handled": true
+      },
+      "with": {
+       "handled": true
+      }
+     }
+    },
+    {
+     "type": "Required",
+     "risk": "Medium",
+     "requiredWith": true,
+     "raisedWith": true,
+     "outcomes": {
+      "without": {
+       "handled": true
+      },
+      "with": {
+       "handled": true
+      }
+     }
+    },
+    {
+     "type": "Required",
+     "risk": "Medium",
+     "requiredWith": true,
+     "raisedWith": true,
+     "outcomes": {
+      "without": {
+       "handled": true
+      },
+      "with": {
+       "handled": true
+      }
+     }
+    },
+    {
+     "type": "Suggested",
+     "risk": "High",
+     "requiredWith": false,
+     "raisedWith": true,
+     "outcomes": {
+      "without": {
+       "handled": false
+      },
+      "with": {
+       "handled": true
+      }
+     }
+    },
+    {
+     "type": "Suggested",
+     "risk": "Medium",
+     "requiredWith": false,
+     "raisedWith": false,
+     "outcomes": {
+      "without": null,
+      "with": null
+     }
+    }
+   ]
+  }
+ },
+ "meta": {
+  "task": {
+   "source": "suggested",
+   "contextTarget": true
+  },
+  "noTests": true,
+  "runs": {
+   "with": {
+    "sessionId": "00000000-0000-4000-8000-000000000011"
+   }
+  }
+ },
+ "score": {
+  "valid": true
+ },
+ "selection": {
+  "chosenFrom": 3
+ },
+ "expected": {
+  "schemaVersion": 1,
+  "pluginVersion": "0.1.0",
+  "runId": "denied-plan",
+  "flow": "compete",
+  "taskSource": "clover",
+  "candidates": 3,
+  "noTests": true,
+  "valid": true,
+  "invalidReason": null,
+  "fetch": "ok",
+  "fetchError": null,
+  "with": {
+   "completed": true,
+   "durationMs": 1022623,
+   "costUsd": 5.947158,
+   "filesChanged": 31
+  },
+  "without": {
+   "completed": true,
+   "durationMs": 624171,
+   "costUsd": 5.605685,
+   "filesChanged": 26
+  },
+  "kura": {
+   "planRisks": {
+    "critical": 0,
+    "high": 2,
+    "medium": 2,
+    "low": 0
+   },
+   "requiredItems": 3,
+   "requiredFixed": 3,
+   "suggestions": 1,
+   "codeReview": {
+    "fixed": 0,
+    "alreadySafe": 0,
+    "notFixed": 0
+   }
+  },
+  "missedWithoutKura": 1
+ }
+}

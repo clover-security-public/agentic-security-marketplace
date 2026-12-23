@@ -58,7 +58,10 @@ for name in $(jq -r '.plugins[].name' "$MANIFEST"); do
   esac
 
   # --- hooks: declared, and identical to what the plugin ships -----------------
-  if [ "$(jq -r 'has("hooks")' <<<"$entry")" != "true" ]; then
+  # A plugin that ships no hooks file (clover-try-kura: a skill only) declares none.
+  if [ "$(jq -r 'has("hooks")' <<<"$entry")" != "true" ] && [ ! -e "$hooks_file" ] && [ ! -e "$root/hooks" ]; then
+    :
+  elif [ "$(jq -r 'has("hooks")' <<<"$entry")" != "true" ]; then
     echo "ERROR: $name: entry declares no \"hooks\" — the install screen would show no inventory. Mirror $hooks_file into the entry." >&2
     FAILED=1
   elif [ ! -f "$hooks_file" ]; then
@@ -102,7 +105,11 @@ for name in $(jq -r '.plugins[].name' "$MANIFEST"); do
     fi
   fi
 
-  echo "OK: $name — metadata complete, hooks match $hooks_file"
+  if [ -e "$hooks_file" ]; then
+    echo "OK: $name — metadata complete, hooks match $hooks_file"
+  else
+    echo "OK: $name — metadata complete, no hooks"
+  fi
 done
 
 # --- clover: Claude implementation review wiring, in the entry and hooks.json --

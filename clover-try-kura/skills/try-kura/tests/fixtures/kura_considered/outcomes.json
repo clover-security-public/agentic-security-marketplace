@@ -1,0 +1,5 @@
+{"requirements": [
+  {"requirement": "Restrict guest pass area assignment to host permissions",
+   "without": {"handled": false, "evidence": ["resolveAreas checks only that each requested area exists"]},
+   "with": {"handled": true, "evidence": ["test: an area the host cannot enter is refused"]}}
+]}

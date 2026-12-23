@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Fake macOS `open` for run-pair_test.sh: `open -Ra "Google Chrome"` finds Chrome
+# only when FAKE_CHROME=1; any other call is logged, one line, to $FAKE_BROWSER_LOG.
+if [ "${1:-}" = -Ra ]; then
+  [ "${2:-}" = "Google Chrome" ] && [ "${FAKE_CHROME:-0}" = 1 ]
+  exit
+fi
+echo "open $*" >> "$FAKE_BROWSER_LOG"

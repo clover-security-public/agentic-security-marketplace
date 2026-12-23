@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Fake terminal launcher for run-pair_test.sh (TRY_KURA_TERMINAL_CMD): records
+# its arguments and runs the session script in the background, as a new
+# terminal window would. With FAKE_TERMINAL_FAIL=1 it fails, as when no GUI
+# terminal can be opened, and a stand-in for the user runs the printed command
+# a second later. With FAKE_TERMINAL_SILENT=1 it reports success but opens
+# nothing (a Linux terminal that fails after it is backgrounded); the stand-in
+# runs the printed command three seconds later.
+set -u
+printf '%s\n' "$*" >> "$FAKE_LOG_DIR/terminal-calls"
+# --close <window file>: what the real opener does once a session ended (records the call, forgets the window).
+if [ "${1:-}" = --close ]; then
+  rm -f "$2"
+  exit 0
+fi
+if [ "${FAKE_TERMINAL_FAIL:-0}" = 1 ]; then
+  (sleep 1; bash "$1") </dev/null >/dev/null 2>&1 &
+  exit 1
+fi
+if [ "${FAKE_TERMINAL_SILENT:-0}" = 1 ]; then
+  (sleep 3; env -u CLAUDE_CONFIG_DIR bash "$1") </dev/null >/dev/null 2>&1 &
+  exit 0
+fi
+# The real opener notes the new window's id for --close.
+echo "Terminal 7" > "$1.window"
+# A new terminal window does not inherit the caller's environment.
+env -u CLAUDE_CONFIG_DIR bash "$1" </dev/null >/dev/null 2>&1 &
+exit 0

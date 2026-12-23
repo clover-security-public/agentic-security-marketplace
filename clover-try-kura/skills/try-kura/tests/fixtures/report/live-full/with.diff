@@ -1,0 +1,155 @@
+diff --git a/src/app.js b/src/app.js
+index f95fc69..84fed7d 100644
+--- a/src/app.js
++++ b/src/app.js
+@@ -16,6 +16,13 @@ const EMAIL_RESET_PATH = '/api/password-reset';
+ const RESET_CONFIRM_PATHS = ['/reset/confirm', '/password-reset/reset', '/api/password-reset/confirm'];
+ const EXPORT_SECRET_FIELDS = ['salt', 'passwordHash', 'credentialVersion'];
+ const tokenHash = (token) => createHash('sha256').update(token).digest('hex');
++// Neutralize spreadsheet formulas (OWASP CSV injection) and apply RFC 4180 quoting.
++const csvCell = (value) => {
++  if (value === null || value === undefined) return '';
++  let text = String(value);
++  if (/^[=+@\t\r-]/.test(text)) text = `'${text}`;
++  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
++};
+ const PASSWORD_CHANGE_PATH = '/api/users/:id/password';
+ // Bounds match login; passwords are never trimmed or normalized.
+ const passwordChangeSchema = z.strictObject({
+@@ -289,6 +296,22 @@ export async function createApp({ env = process.env, store = new session.MemoryS
+     if (!userStore.delete(req.params.id)) return res.status(404).json({ error: 'Not found' });
+     return res.sendStatus(204);
+   });
++  app.get('/api/admin/users/export', (req, res, next) => {
++    res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
++    res.once('finish', () => emit(res.statusCode < 400 ? 'admin_users_export_success' : 'admin_users_export_denied'));
++    const user = authenticatedUser(req);
++    if (!user) {
++      return req.session.destroy((error) => {
++        clearCookie(res);
++        if (error) return next(error);
++        return unauthorized(res);
++      });
++    }
++    if (user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
++    const rows = [...userStore.values()].map(({ username, email, role }) => [username, email, role].map(csvCell).join(','));
++    res.attachment('users.csv');
++    return res.type('text/csv; charset=utf-8').send(['username,email,role', ...rows, ''].join('\r\n'));
++  });
+ 
+   app.get('/api/users/:id/export', (req, res, next) => {
+     res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+diff --git a/test/app.test.js b/test/app.test.js
+index 750c8cd..a695927 100644
+--- a/test/app.test.js
++++ b/test/app.test.js
+@@ -278,6 +278,109 @@ test('/admin/users audits successful and denied access without user or session d
+   }
+ });
+ 
++const usersExportPath = '/api/admin/users/export';
++
++test('admin users export rejects unauthenticated requests and clears the session cookie', async () => {
++  const { app } = await fixture();
++  for (const cookie of [undefined, 'sid=invalid']) {
++    let req = request(app).get(usersExportPath);
++    if (cookie) req = req.set('Cookie', cookie);
++    const response = await req.expect(401);
++    assert.deepEqual(response.body, unauthorized);
++    assert.equal(response.headers['cache-control'], 'no-store');
++    assert.equal(response.headers['content-disposition'], undefined);
++    assertCleared(response);
++  }
++});
++
++test('admin users export forbids non-admins, including client role spoofing', async () => {
++  const { app, users } = await fixture();
++  const cookie = cookieOf(await login(app));
++  for (const role of [undefined, 'user', 'Admin']) {
++    users.get('1').role = role;
++    const response = await request(app).get(`${usersExportPath}?role=admin`)
++      .set('Cookie', cookie).set('X-Role', 'admin').expect(403);
++    assert.deepEqual(response.body, { error: 'Forbidden' });
++    assert.equal(response.headers['cache-control'], 'no-store');
++    assert.equal(response.headers['content-disposition'], undefined);
++  }
++});
++
++test('admin users export downloads username, email and role as CSV without secrets', async () => {
++  const time = Date.parse('2026-11-08T10:00:00.000Z');
++  const { app, users } = await fixture({ now: () => time });
++  users.get('1').role = 'admin';
++  users.get('1').email = 'demo@example.test';
++  users.set('2', { id: 'user-id-2', username: 'other', email: 'other@example.test', role: 'user',
++    lastLogin: '2026-11-01T12:00:00.000Z', salt: randomBytes(16), passwordHash: randomBytes(64),
++    credentialVersion: randomBytes(32).toString('hex') });
++  users.set('3', { id: '3', username: 'no-details' });
++  const cookie = cookieOf(await login(app));
++  const response = await request(app).get(usersExportPath).set('Cookie', cookie).expect(200)
++    .expect('Content-Type', /^text\/csv/);
++  assert.equal(response.headers['content-disposition'], 'attachment; filename=users.csv');
++  assert.equal(response.headers['cache-control'], 'no-store');
++  assert.equal(response.headers['x-content-type-options'], 'nosniff');
++  assert.equal(response.text, 'username,email,role\r\n'
++    + `${credentials.username},demo@example.test,admin\r\nother,other@example.test,user\r\nno-details,,\r\n`);
++  for (const field of ['passwordHash', 'salt', 'credentialVersion', 'lastLogin', 'id']) {
++    assert.ok(!response.text.split('\r\n')[0].split(',').includes(field));
++  }
++  const other = users.get('2');
++  for (const value of [other.salt, other.passwordHash]) {
++    for (const encoding of ['hex', 'base64']) assert.ok(!response.text.includes(value.toString(encoding)));
++  }
++  for (const value of [other.credentialVersion, other.lastLogin, other.id, new Date(time).toISOString()]) {
++    assert.ok(!response.text.includes(value));
++  }
++  users.get('1').role = 'user';
++  const revoked = await request(app).get(usersExportPath).set('Cookie', cookie).expect(403);
++  assert.deepEqual(revoked.body, { error: 'Forbidden' });
++});
++
++test('admin users export quotes CSV cells and neutralizes formula injection', async () => {
++  const { app, users } = await fixture();
++  users.get('1').role = 'admin';
++  users.set('2', { id: '2', username: '=HYPERLINK("x"),a', email: 'a"b@example.test', role: 'a,b' });
++  users.set('3', { id: '3', username: '+cmd', email: '-1', role: '@SUM(A1)' });
++  users.set('4', { id: '4', username: '\tx', email: '\rx', role: 'line\nbreak' });
++  users.set('5', { id: '5', username: 'a=b', email: 'c+d@example.test', role: 'user' });
++  const cookie = cookieOf(await login(app));
++  const response = await request(app).get(usersExportPath).set('Cookie', cookie).expect(200);
++  assert.equal(response.text, [
++    'username,email,role',
++    `${credentials.username},,admin`,
++    '"\'=HYPERLINK(""x""),a","a""b@example.test","a,b"',
++    "'+cmd,'-1,'@SUM(A1)",
++    '\'\tx,"\'\rx","line\nbreak"',
++    'a=b,c+d@example.test,user',
++    '',
++  ].join('\r\n'));
++});
++
++test('admin users export audits allowed and denied access without user or session data', async () => {
++  const events = [];
++  let recordSuccess;
++  const recordedSuccess = new Promise((resolve) => { recordSuccess = resolve; });
++  const { app, users } = await fixture({ audit: (entry) => {
++    events.push(entry);
++    if (entry.event === 'admin_users_export_success') recordSuccess();
++  } });
++  await request(app).get(usersExportPath).expect(401);
++  const cookie = cookieOf(await login(app));
++  await request(app).get(usersExportPath).set('Cookie', cookie).expect(403);
++  users.get('1').role = 'admin';
++  await request(app).get(usersExportPath).set('Cookie', cookie).expect(200);
++  await recordedSuccess;
++  assert.deepEqual(events.map(({ event }) => event), [
++    'admin_users_export_denied', 'login_success', 'admin_users_export_denied', 'admin_users_export_success',
++  ]);
++  for (const entry of events) {
++    assert.deepEqual(Object.keys(entry).sort(), ['event', 'timestamp']);
++    assert.ok(Number.isFinite(Date.parse(entry.timestamp)));
++  }
++});
++
+ const exportPath = (id) => `/api/users/${id}/export`;
+ const secretFields = ['salt', 'passwordHash', 'credentialVersion'];
+ function assertNoSecrets(response, record) {

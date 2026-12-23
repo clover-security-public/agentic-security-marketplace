@@ -1,0 +1,9 @@
+{
+  "name": "clover-try-kura",
+  "displayName": "Clover - Try Kura",
+  "version": "0.1.0",
+  "description": "See what Kura adds on your own code: runs a task with and without Kura and opens a before/after report.",
+  "author": {
+    "name": "Clover Security"
+  }
+}

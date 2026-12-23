@@ -6,11 +6,11 @@
   },
   "metadata": {
     "description": "Protect your coding agent experience. Clover catches missing security requirements before code is written — automatic STRIDE-style threat modeling on every plan, zero ceremony, zero interruption.",
-    "version": "0.1.117"
+    "version": "0.1.118"
   },
   "plugins": [
     {
-      "name": "Clover",
+      "name": "clover",
       "source": "./",
       "description": "Ship secure code at agent speed. Clover silently reviews every plan, surfaces missing security requirements, and folds them into the work before a single line is written — no questions, no detours.",
       "displayName": "Clover Security - Kura"
@@ -20,14 +20,14 @@
       "displayName": "Clover Security MCP - Security Teams",
       "source": "./clover-for-security-teams",
       "description": "Ask Clover about your application's security posture from inside your coding agent. Run security reviews, surface threats and required controls, and design securely, answered in natural language.",
-      "version": "0.1.20"
+      "version": "0.1.21"
     },
     {
       "name": "clover-for-developers",
       "displayName": "Clover Security MCP - Developers",
       "source": "./clover-for-developers",
       "description": "Clover's security assistant for developers. Kick off a security/design review on the change you are working on, get security feedback on a design review (by its link), and read back the reviews you have access to — answered in natural language.",
-      "version": "0.1.8"
+      "version": "0.1.9"
     }
   ]
 }

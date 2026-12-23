@@ -1,6 +1,6 @@
 {
   "name": "clover-for-security-teams",
-  "version": "0.1.20",
+  "version": "0.1.21",
   "description": "Ask Clover about your application's security posture from inside your coding agent. Run security reviews, surface threats and required controls, and design securely, answered in natural language.",
   "author": {
     "name": "Clover Security"
@@ -25,6 +25,8 @@
       "Security reviews and threat modeling",
       "Security program reporting"
     ],
+    "logo": "./assets/clover-icon.png",
+    "composerIcon": "./assets/clover-icon.png",
     "defaultPrompt": [
       "Ask Clover which open threats on my applications I should fix first."
     ],

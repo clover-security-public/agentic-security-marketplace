@@ -1,13 +1,15 @@
 {
   "name": "clover-for-developers",
   "displayName": "Clover Security MCP - Developers",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "Clover's security assistant for developers. Kick off a security/design review on the change you are working on, get security feedback on a design document (a link to it), and read back the reviews you have access to — answered in natural language, right inside your coding agent.",
   "author": {
     "name": "Clover Security"
   },
   "homepage": "https://docs.cloversec.io/product-guides/securing-agentic-development/connecting-clover-to-coding-agents",
   "repository": "https://github.com/clover-security-public/agentic-security-marketplace.git",
+  "license": "AGPL-3.0-only",
+  "logo": "./assets/clover-icon.svg",
   "keywords": [
     "security",
     "appsec",

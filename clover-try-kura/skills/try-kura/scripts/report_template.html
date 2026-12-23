@@ -1,0 +1,867 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-__KURA_SCRIPT_HASH__'; img-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Kura before and after</title>
+<style>
+/* Clover page style (tokens, sheet, chips, cards, stats, journey, details, band). Fonts: the Clover faces when
+   installed, else the system fallbacks; the page loads nothing from the network (CSP). */
+:root {
+  color-scheme: light;
+  --bg: #ecece9; --sheet: #f5f5f4; --panel: #efefec; --text: #15291f; --dim: #4c5d54; --faint: #6f7d75;
+  --accent: #154336; --hl: #cef1ae; --hl-text: #15291f; --rule: rgba(21,41,31,.14); --chip-bg: rgba(206,241,174,.55);
+  --chip-border: rgba(21,67,54,.28); --band-a: #154336; --band-b: #2f6b3f; --band-text: #fcf4e1;
+  --done: #2f6b3f; --done-soft: rgba(206,241,174,.35); --title: var(--text);
+  --danger: #a3352b; --danger-soft: rgba(163,53,43,.07); --danger-rule: rgba(163,53,43,.55);
+  --warn: #855400; --warn-soft: rgba(176,120,20,.10);
+  --add: #1f6b35; --add-bg: rgba(47,107,63,.10); --del: #a3352b; --del-bg: rgba(163,53,43,.08);
+  --hunk: #3d5a80; --hunk-bg: rgba(61,90,128,.08);
+  --serif: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --sans: 'Public Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #101f18; --sheet: #15291f; --panel: #1b3428; --text: #fcf4e1; --dim: #b3c7b8; --faint: #8fa596;
+    --accent: #cef1ae; --hl: #cef1ae; --hl-text: #15291f; --rule: rgba(206,241,174,.16); --chip-bg: rgba(206,241,174,.12);
+    --chip-border: rgba(206,241,174,.3); --band-a: #0d1c15; --band-b: #23513a; --band-text: #fcf4e1;
+    --done: #cef1ae; --done-soft: rgba(206,241,174,.08); --title: #fff;
+    --danger: #f2a093; --danger-soft: rgba(242,160,147,.08); --danger-rule: rgba(242,160,147,.6);
+    --warn: #e9c37a; --warn-soft: rgba(233,195,122,.10);
+    --add: #b9e89a; --add-bg: rgba(206,241,174,.10); --del: #f2a093; --del-bg: rgba(242,160,147,.10);
+    --hunk: #a9c1e6; --hunk-bg: rgba(169,193,230,.10);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #101f18; --sheet: #15291f; --panel: #1b3428; --text: #fcf4e1; --dim: #b3c7b8; --faint: #8fa596;
+  --accent: #cef1ae; --hl: #cef1ae; --hl-text: #15291f; --rule: rgba(206,241,174,.16); --chip-bg: rgba(206,241,174,.12);
+  --chip-border: rgba(206,241,174,.3); --band-a: #0d1c15; --band-b: #23513a; --band-text: #fcf4e1;
+  --done: #cef1ae; --done-soft: rgba(206,241,174,.08); --title: #fff;
+  --danger: #f2a093; --danger-soft: rgba(242,160,147,.08); --danger-rule: rgba(242,160,147,.6);
+  --warn: #e9c37a; --warn-soft: rgba(233,195,122,.10);
+  --add: #b9e89a; --add-bg: rgba(206,241,174,.10); --del: #f2a093; --del-bg: rgba(242,160,147,.10);
+  --hunk: #a9c1e6; --hunk-bg: rgba(169,193,230,.10);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--sheet); color: var(--text); font-family: var(--sans); font-size: 15px; line-height: 1.55;
+  padding: 0; overflow-wrap: anywhere;
+  /* The background and band span the window; content sits in one centred 1200px column (the padding grows). */
+  --pad: max(clamp(20px, 4vw, 72px), calc((100vw - 1200px) / 2)); }
+a { color: var(--accent); }
+p { margin: 0; }
+/* Full window: the sheet fills it edge to edge, its content centred (--pad); running text is capped at 75ch. */
+.stack { display: flex; flex-direction: column; min-height: 100vh; }
+.sheet { flex: 1; background: var(--sheet); padding: 48px var(--pad) 56px; display: flex;
+  flex-direction: column; gap: 32px; overflow: clip; }
+.why, .note, .step-body, .empty, .meta, .banner, .points li, .in > p { max-width: 75ch; }
+.body { flex: 1; }
+h1 { max-width: 28ch; }
+.body { display: flex; flex-direction: column; gap: 36px; }
+.top { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.logo { width: 116px; height: auto; color: var(--accent); flex: none; }
+.chip { display: inline-block; font-family: var(--mono); font-size: 12px; letter-spacing: .12em; text-transform: uppercase;
+  border: 1px solid var(--chip-border); border-radius: 6px; padding: 3px 8px; color: var(--dim); line-height: 1.4;
+  vertical-align: middle; white-space: normal; }
+.chip.fill { background: var(--chip-bg); color: var(--text); }
+.chip.status { border-radius: 999px; letter-spacing: .06em; }
+.chip.status.ok { color: var(--done); border-color: var(--done); }
+.chip.status.bad { color: var(--danger); border-color: var(--danger-rule); }
+.chip.status.warn { color: var(--warn); border-color: var(--warn); }
+h1, h2 { font-family: var(--serif); font-optical-sizing: auto; font-weight: 300; letter-spacing: -.015em; margin: 0;
+  text-wrap: balance; color: var(--accent); }
+h1 { font-size: clamp(34px, 6vw, 58px); line-height: 1.06; color: var(--title); }
+h1 mark, h2 mark { background: var(--hl); color: var(--hl-text); padding: 0 .08em; box-decoration-break: clone;
+  -webkit-box-decoration-break: clone; }
+h2 { font-size: clamp(26px, 4vw, 34px); line-height: 1.15; }
+h3 { margin: 0; }
+.head { display: flex; flex-direction: column; gap: 14px; }
+.meta { font-family: var(--mono); font-size: 13px; letter-spacing: .04em; color: var(--faint); }
+.mono, code, pre { font-family: var(--mono); }
+section { display: flex; flex-direction: column; gap: 18px; }
+.note { color: var(--dim); font-size: 14px; }
+.note.bad { color: var(--danger); }
+.sub { color: var(--faint); font-size: 13px; }
+.empty { color: var(--dim); font-size: 14px; margin: 0; }
+
+/* Banners: anything that weakens the comparison, before the story. */
+.banner { border: 1px solid var(--rule); border-left: 3px solid var(--faint); border-radius: 8px; padding: 12px 16px;
+  font-size: 14px; color: var(--text); background: var(--panel); }
+.banner b { font-weight: 600; }
+.banner.warn { border-left-color: var(--warn); background: var(--warn-soft); }
+.banner.danger { border-left-color: var(--danger); background: var(--danger-soft); }
+.banner.alert { font-size: 15px; padding: 16px 18px; }
+.banner.alert b { display: block; font-size: 16px; margin-bottom: 4px; color: var(--danger); }
+
+/* The two runs, per metric: one card each, Without Kura left, With Kura right. */
+.metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0; }
+.metric { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 14px 16px; display: flex;
+  flex-direction: column; gap: 10px; min-width: 0; }
+.metrics.headline { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); }
+.count .num { font-size: clamp(30px, 3vw, 40px); }
+.metric > dt { font-family: var(--mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--faint); }
+.metric > dd { margin: 0; display: flex; flex-direction: column; gap: 8px; flex: 1; justify-content: space-between; }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.val { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.val + .val { border-left: 1px solid var(--rule); padding-left: 12px; }
+.who { display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 11px; letter-spacing: .06em; color: var(--dim); white-space: nowrap; }
+.who::before { content: ""; width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.val.no .who::before { background: var(--danger); }
+.val.yes .who::before { background: var(--done); }
+.num { font-family: var(--serif); font-weight: 300; font-size: clamp(22px, 2.2vw, 30px); line-height: 1.05; color: var(--accent);
+  font-variant-numeric: tabular-nums; overflow-wrap: normal; white-space: nowrap; }
+.num .chip { font-family: var(--mono); }
+.num.none { color: var(--faint); }
+.delta { font-family: var(--mono); font-size: 12px; color: var(--faint); border-top: 1px solid var(--rule); padding-top: 8px; }
+.plus { color: var(--add); font-variant-numeric: tabular-nums; }
+.minus { color: var(--del); font-variant-numeric: tabular-nums; }
+
+/* What Kura changed: one card per item, the two runs as panels. */
+.cards { display: flex; flex-direction: column; gap: 14px; }
+.card { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 22px 24px; display: grid;
+  grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.item-title { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; }
+.item-title h3 { font-size: 19px; font-weight: 600; color: var(--accent); line-height: 1.3; flex-basis: 100%; order: 2; }
+.item-title .chip { order: 1; }
+.why { font-size: 16px; max-width: 64ch; }
+.sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.side { background: var(--sheet); border: 1px solid var(--rule); border-top: 3px solid var(--rule); border-radius: 8px;
+  padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.side.no { border-top-color: var(--danger-rule); }
+.side.yes { border-top-color: var(--done); background: linear-gradient(var(--done-soft), var(--done-soft)), var(--sheet); }
+.side h4 { margin: 0; display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 12px;
+  font-weight: 500; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+.side h4::before { content: ""; width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--faint); }
+.side.no h4 { color: var(--danger); } .side.no h4::before { background: var(--danger); }
+.side.yes h4 { color: var(--done); } .side.yes h4::before { background: var(--done); }
+.points { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; }
+.path { display: block; font-family: var(--mono); font-size: 12px; color: var(--faint); margin-top: 2px; }
+.same { color: var(--faint); font-size: 13px; }
+
+.card details { background: var(--sheet); }
+.card details > summary { font-size: 13px; font-weight: 500; color: var(--dim); padding-block: 8px; }
+.card details > summary::before { top: 15px; }
+.card details[open] > summary::before { top: 13px; }
+.card details .in { padding-top: 0; gap: 4px; font-size: 14px; }
+/* What Kura changed: two stages, the plan review then the code review. */
+.stage { display: flex; flex-direction: column; gap: 14px; }
+.stage + .stage { margin-top: 10px; }
+.stage-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--rule); padding-bottom: 8px; }
+.stage-head .lbl { font-family: var(--mono); font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--faint); }
+.stage-head h3 { font-size: 18px; font-weight: 600; color: var(--accent); }
+.stage-head .when { font-size: 13px; color: var(--faint); }
+.quiet { color: var(--dim); font-size: 15px; max-width: 75ch; }
+.quiet a { color: var(--accent); }
+.risk-item.wide { grid-column: 1 / -1; }
+/* Two cards a row on wide screens, even when there is only one; one a row on narrow ones. */
+.code-cards.plan-cards, .code-stage .code-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 860px) { .code-cards.plan-cards, .code-stage .code-cards { grid-template-columns: minmax(0, 1fr); } }
+.req-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.req-row { padding: 8px 0; border-top: 1px solid var(--rule); display: flex; flex-direction: column; gap: 8px; }
+.req-line { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 15px; }
+.req-line .chip { font-size: 11px; padding: 1px 6px; }
+.req-line b { font-weight: 600; color: var(--text); }
+.req-outcome { font-size: 13px; color: var(--faint); }
+.req-outcome.done { color: var(--accent); font-weight: 600; }
+.req-anyway { font-size: 12px; color: var(--faint); }
+.code-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 14px; }
+.code-item { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 20px 22px;
+  display: flex; flex-direction: column; gap: 10px; }
+.code-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.code-chips .chip { font-size: 12px; letter-spacing: .1em; padding: 3px 8px; }
+.code-title { margin: 0; font-size: 17px; font-weight: 600; color: var(--accent); }
+.code-item p { margin: 0; color: var(--text); max-width: 75ch; }
+.code-item .honest { font-size: 13px; color: var(--faint); }
+.chip.outcome { letter-spacing: .1em; }
+.chip.outcome.fixed { background: var(--hl); color: var(--hl-text); border-color: transparent; }
+.chip.outcome.safe { color: var(--accent); }
+.chip.outcome.open { color: var(--danger); border-color: var(--danger-rule); }
+.safe-because { display: flex; gap: 10px; align-items: baseline; background: var(--sheet); border: 1px solid var(--rule);
+  border-radius: 8px; padding: 10px 14px; font-size: 14px; color: var(--dim); max-width: 75ch; }
+.safe-because b { color: var(--accent); white-space: nowrap; font-weight: 600; }
+.paths { display: flex; flex-direction: column; gap: 2px; }
+.paths .path { font-size: 12.5px; margin-top: 0; }
+/* What Kura did: numbered steps. */
+.journey { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; counter-reset: step; }
+.step { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 16px; padding: 18px 0; border-top: 1px solid var(--rule);
+  counter-increment: step; align-items: baseline; }
+.step:last-child { border-bottom: 1px solid var(--rule); }
+.step::before { content: counter(step, decimal-leading-zero); font-family: var(--serif); font-size: 34px; font-weight: 300;
+  line-height: 1; color: var(--accent); }
+.step-body { font-size: 16px; max-width: 64ch; }
+.stop { color: var(--danger); font-weight: 600; } .ok { color: var(--done); font-weight: 600; }
+
+/* Folded sections. */
+.folds { display: flex; flex-direction: column; gap: 12px; }
+details { border: 1px solid var(--rule); border-radius: 10px; background: var(--panel); }
+summary { cursor: pointer; padding: 14px 18px 14px 40px; position: relative; list-style: none; border-radius: 10px;
+  font-weight: 600; color: var(--accent); font-size: 16px; }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: ''; position: absolute; left: 18px; top: 21px; width: 7px; height: 7px;
+  border-right: 2px solid var(--accent); border-bottom: 2px solid var(--accent); transform: rotate(-45deg); }
+details[open] > summary::before { transform: rotate(45deg); top: 19px; }
+summary:hover { background: var(--chip-bg); }
+summary:focus-visible, button:focus-visible, a:focus-visible, pre:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.count { color: var(--faint); font-weight: 400; font-family: var(--mono); font-size: 13px; }
+.in { padding: 4px 18px 18px; display: flex; flex-direction: column; gap: 14px; }
+.in details { background: var(--sheet); }
+.in summary { font-size: 14px; padding-block: 10px; }
+.in summary::before { top: 16px; }
+.in details[open] > summary::before { top: 14px; }
+.in details > :not(summary) { margin: 0 16px 14px; }
+.in .section { gap: 12px; margin-top: 10px; }
+.in .section > h2 { font-family: var(--sans); font-size: 13px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase;
+  color: var(--faint); padding-bottom: 8px; border-bottom: 1px solid var(--rule); }
+.columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.col { background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; padding: 14px 16px; min-width: 0;
+  display: flex; flex-direction: column; gap: 10px; }
+.col-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--accent); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
+.dot.on { background: var(--done); }
+.col h3 { font-size: 14px; font-weight: 600; color: var(--accent); }
+pre { margin: 0; font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.plan-text, details.raw pre { background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 12px 14px;
+  max-height: 520px; overflow: auto; }
+.plan-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.plan-list li { font-family: var(--mono); font-size: 12px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--rule); color: var(--dim); }
+.plan-list li.denied { color: var(--danger); border-color: var(--danger-rule); }
+.plan-list li.accepted { color: var(--done); border-color: var(--done); }
+.plan-list li.other { color: var(--warn); border-color: var(--warn); }
+.tabs { display: inline-flex; border: 1px solid var(--chip-border); border-radius: 6px; overflow: hidden; align-self: flex-start; }
+.tabs button { font: 600 13px var(--sans); color: var(--dim); background: transparent; border: 0; padding: 6px 12px; cursor: pointer; }
+.tabs button + button { border-left: 1px solid var(--chip-border); }
+.tabs button[aria-selected="true"] { background: var(--chip-bg); color: var(--text); }
+.ldiff { background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 8px 0; max-height: 520px; overflow: auto; }
+.ldiff div { font: 12.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; padding: 0 14px 0 28px; text-indent: -14px; }
+.ldiff .add, .patch .add { background: var(--add-bg); color: var(--add); }
+.ldiff .del, .patch .del { background: var(--del-bg); color: var(--del); }
+.ldiff .del { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--del) 45%, transparent); }
+.ldiff .skip { color: var(--faint); font-style: italic; }
+ol.timeline { list-style: none; margin: 0; padding: 0; }
+ol.timeline > li { position: relative; padding: 0 0 16px 22px; }
+ol.timeline > li::before { content: ""; position: absolute; left: 3px; top: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+ol.timeline > li::after { content: ""; position: absolute; left: 6px; top: 19px; bottom: 2px; width: 2px; background: var(--rule); }
+ol.timeline > li:last-child::after { display: none; }
+.event-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; margin-bottom: 6px; }
+.hook { font-weight: 600; color: var(--accent); }
+.target { font: 12px var(--mono); color: var(--faint); }
+.verb { font-size: 12px; color: var(--faint); }
+ul.reqs { margin: 0 0 6px; padding-left: 18px; }
+ul.reqs li { margin: 2px 0; }
+.diffstat { font-size: 14px; }
+details.file { border-radius: 8px; overflow: hidden; }
+details.file > summary { display: flex; gap: 10px; align-items: baseline; font-weight: 400; font-size: 13px; color: var(--text); padding: 8px 12px 8px 32px; }
+details.file > summary::before { left: 13px; top: 14px; }
+details.file[open] > summary::before { top: 12px; }
+details.file > .patch { margin: 0; }
+.fpath { font-family: var(--mono); font-size: 12.5px; flex: 1; min-width: 0; }
+.fstatus { font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--faint); }
+.patch { max-height: 600px; overflow: auto; border-top: 1px solid var(--rule); }
+.patch div { font: 12px/1.5 var(--mono); white-space: pre; padding: 0 12px; min-height: 1.5em; overflow-wrap: normal; }
+.patch .hunk { background: var(--hunk-bg); color: var(--hunk); }
+.patch .note { color: var(--faint); font-style: italic; white-space: pre-wrap; }
+
+/* Bottom band. */
+.band { margin: auto calc(-1 * var(--pad)) -56px; padding: 32px var(--pad) 36px;
+  background: linear-gradient(120deg, var(--band-a), var(--band-b)); color: var(--band-text); display: flex;
+  flex-direction: column; gap: 14px; }
+.band .label { font-family: var(--mono); font-size: 12px; letter-spacing: .12em; text-transform: uppercase; opacity: .75; }
+.band a.go { align-self: flex-start; color: var(--band-text); text-decoration: none; border: 1px solid rgba(252,244,225,.4);
+  border-radius: 8px; padding: 10px 16px; font-size: 15px; font-weight: 600; }
+.band a.go::after { content: " \2192"; }
+.band a.go:hover, .band a.go:focus-visible { background: rgba(252,244,225,.12); outline: none; }
+.band .foot { font-size: 13px; opacity: .8; }
+@media (max-width: 760px) {
+  .sides, .columns { grid-template-columns: minmax(0, 1fr); }
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metrics.headline { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .metrics.headline > .metric:first-child { grid-column: 1 / -1; }
+}
+@media (max-width: 640px) {
+  body { padding: 16px 8px 40px; background: var(--bg); }
+  .stack { min-height: 0; }
+  .sheet { border-radius: 4px; padding: 48px clamp(20px, 6vw, 56px) 56px; }
+  body { --pad: clamp(20px, 6vw, 56px); }
+  .metrics { grid-template-columns: minmax(0, 1fr); }
+  .card { padding: 18px 16px; }
+  .step { grid-template-columns: 40px minmax(0, 1fr); gap: 12px; }
+  .step::before { font-size: 28px; }
+  .in { padding: 4px 12px 14px; }
+}
+@media print { details { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<div class="stack"><main class="sheet">
+<div class="top">
+<svg class="logo" role="img" viewBox="0 0 285 61" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Clover">
+      <path d="M31.4017 50.9132C33.331 56.0773 37.6834 60.8531 43.7244 60.8531H61.0468V43.5884C61.0468 37.5665 56.2537 33.2252 51.0732 31.3037C50.7133 31.1705 50.4626 30.8269 50.4626 30.4252C50.4626 30.0355 50.7064 29.6856 51.0732 29.5499C56.2537 27.6284 61.0468 23.287 61.0468 17.2653V0.000465289L43.7244 0.000464535C37.6834 0.000464272 33.331 4.77629 31.4017 9.94025C31.2655 10.306 30.9146 10.5488 30.5236 10.5488C30.1326 10.5488 29.7816 10.306 29.6454 9.94025C27.7161 4.77629 23.3639 0.000463648 17.3227 0.000463384L0.000377876 0.00046263L0.000377119 17.2653C0.000376855 23.287 4.79326 27.6284 9.97394 29.5499C10.3338 29.6831 10.5845 30.0267 10.5845 30.4284C10.5845 30.8181 10.3409 31.1679 9.97394 31.3037C4.79326 33.2252 0.000376229 37.5665 0.000375965 43.5884L0.000375207 60.8531H17.3227C23.3639 60.8531 27.7161 56.0773 29.6454 50.9132C29.7816 50.5475 30.1326 50.3049 30.5236 50.3049C30.9146 50.3049 31.2655 50.5475 31.4017 50.9132ZM25.0288 38.3366L12.9865 49.6531C12.4994 50.1116 11.735 50.1003 11.2623 49.6291C10.788 49.1562 10.7784 48.3961 11.2367 47.9105L22.5899 35.9069C24.0465 34.3688 24.774 32.3978 24.774 30.4268C24.774 28.4558 24.0465 26.4847 22.5899 24.9466L11.2367 12.9431C10.7784 12.4575 10.788 11.6973 11.2623 11.2244C11.735 10.7533 12.4994 10.7421 12.9865 11.2005L25.0288 22.5171C26.572 23.9674 28.5478 24.6926 30.5236 24.6926C32.4994 24.6926 34.4751 23.9674 36.0184 22.5171L48.0606 11.2005C48.5477 10.7421 49.312 10.7533 49.7847 11.2244C50.2591 11.6973 50.2687 12.4575 49.8105 12.9431L38.4572 24.9466C37.0006 26.4847 36.2731 28.4558 36.2731 30.4268C36.2731 32.3978 37.0006 34.3688 38.4572 35.9069L49.8105 47.9105C50.2687 48.3961 50.2591 49.1562 49.7847 49.6291C49.312 50.1003 48.5477 50.1116 48.0606 49.6531L36.0184 38.3366C34.4751 36.8863 32.4994 36.1611 30.5236 36.1611C28.5478 36.1611 26.572 36.8863 25.0288 38.3366Z" fill="currentColor"/>
+      <path d="M76.3085 30.3879C76.3085 11.1528 90.1618 1.69022 104.246 1.69022C115.098 1.69022 122.948 6.65411 126.257 14.1775L120.331 20.0721L119.715 19.9945C118.176 12.7038 112.327 6.57642 104.169 6.57642C93.317 6.57642 85.0823 14.953 85.0823 29.9223C85.0823 44.7363 94.3178 52.6475 104.631 52.6475C113.404 52.6475 119.715 48.1492 122.178 39.0746L127.181 39.8501C125.026 52.2599 115.79 59.1625 104.015 59.1625C89.546 59.1628 76.3085 49.4676 76.3085 30.3879Z" fill="currentColor"/>
+      <path d="M142.443 57.7019V58.3174H129.725V57.7019L132.297 54.0858V8.15313L129.725 4.22929V3.61374L139.869 1.69022V54.0858L142.443 57.7019Z" fill="currentColor"/>
+      <path d="M144.986 38.4177C144.986 26.5851 153.327 17.7491 164.911 17.7491C176.418 17.7491 184.836 26.5851 184.836 38.4177C184.836 50.3271 176.418 59.1631 164.911 59.1631C153.327 59.1631 144.986 50.3271 144.986 38.4177ZM176.572 38.4177C176.572 28.8901 171.629 22.1287 164.911 22.1287C158.114 22.1287 153.327 28.8901 153.327 38.4177C153.327 47.9453 158.114 54.7835 164.911 54.7835C171.629 54.7835 176.572 47.9453 176.572 38.4177Z" fill="currentColor"/>
+      <path d="M185.978 22.361L182.293 18.3745V17.7491H195.882V18.3745L194.04 22.2828L203.176 49.2506L212.159 22.2828L210.316 18.3745L210.393 17.7491H221.295V18.3745L217.687 22.361L204.328 58.3177H198.953L185.978 22.361Z" fill="currentColor"/>
+      <path d="M238.601 17.7491C252.174 17.7491 257.216 27.7377 256.595 37.7261H227.743C227.898 47.4073 233.405 53.0162 240.773 53.0162C246.513 53.0162 250.546 49.8661 252.485 44.2572L256.906 45.4865C255.044 53.7078 248.607 59.1631 239.299 59.1631C227.2 59.1631 219.599 49.8661 219.599 38.4177C219.599 27.0461 226.735 17.7491 238.601 17.7491ZM248.296 33.8844C247.908 27.3535 244.496 21.8212 238.601 21.8212C232.629 21.8212 228.906 27.046 227.976 33.8844H248.296Z" fill="currentColor"/>
+      <path d="M260.297 57.7043L263.011 54.1001V24.5746L260.297 20.6634V20.0498L271.001 18.1325V26.6451C273.017 21.2001 276.973 17.7491 282.17 17.7491C283.178 17.7491 284.109 17.8258 284.885 18.0558L284.342 25.8015C276.353 23.4242 272.319 29.2525 271.001 34.3139V54.023L274.646 57.7043V58.3177H260.297V57.7043Z" fill="currentColor"/>
+    </svg>
+<span class="chip fill">Kura · with and without</span>
+</div>
+<div class="body" id="root"></div>
+<noscript><p>This report needs JavaScript to render.</p></noscript>
+</main></div>
+<script type="application/json" id="data">__KURA_DATA__</script>
+<script id="app">
+(function () {
+  "use strict";
+  var data = JSON.parse(document.getElementById("data").textContent);
+  var root = document.getElementById("root");
+  var SAFE_ATTRS = { "class": 1, "id": 1, "role": 1, "type": 1, "title": 1, "target": 1, "rel": 1,
+    "aria-selected": 1, "aria-controls": 1, "aria-label": 1, "open": 1 };
+
+  function el(tag, attrs) {
+    var node = document.createElement(tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (name) {
+        if (!SAFE_ATTRS[name] || attrs[name] === null || attrs[name] === undefined || attrs[name] === false) { return; }
+        node.setAttribute(name, attrs[name] === true ? "" : String(attrs[name]));
+      });
+    }
+    for (var i = 2; i < arguments.length; i++) { append(node, arguments[i]); }
+    return node;
+  }
+
+  function append(node, child) {
+    if (child === null || child === undefined || child === false) { return; }
+    if (Array.isArray(child)) { child.forEach(function (c) { append(node, c); }); return; }
+    node.appendChild(typeof child === "object" ? child : document.createTextNode(String(child)));
+  }
+
+  function httpUrl(value) {
+    if (typeof value !== "string" || !/^https?:\/\//i.test(value)) { return null; }
+    try {
+      var url = new URL(value);
+      return (url.protocol === "http:" || url.protocol === "https:") && url.hostname ? url.href : null;
+    } catch (e) { return null; }
+  }
+
+  function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
+
+  var STATUS = {
+    completed: ["Completed", "ok"], error: ["Finished with error", "bad"], timed_out: ["Timed out", "warn"],
+    crashed: ["Stopped early", "bad"], missing: ["No output", "bad"]
+  };
+  function statusChip(run) {
+    var s = STATUS[run.status] || [run.status, ""];
+    return el("span", { "class": "chip status " + s[1] }, s[0]);
+  }
+
+  var runs = [data.runs.without, data.runs["with"]];
+  var withRun = data.runs["with"];
+  var baselineRun = data.runs.without;
+  var planOnly = data.mode === "plan-only";
+  var toggle = data.strategy === "clover-toggle";
+  var baseline = data.baseline || { kuraInterventions: 0, valid: true, kuraLoadedUnexpectedly: false };
+
+  // Header: the task title, then ticket, repository and date in small mono text.
+  root.appendChild(el("header", { "class": "head" },
+    el("h1", null, data.task.title),
+    el("p", { "class": "meta" }, [data.task.key, data.repo.name, data.date].filter(Boolean).join(" · "))));
+
+  // Warnings: anything that makes the comparison weaker comes before the story.
+  function banner(kind, title, text) {
+    root.appendChild(el("div", { "class": "banner " + kind, role: kind === "danger alert" ? "alert" : null },
+      el("b", null, title), text));
+  }
+  if (!baseline.valid) {
+    banner("danger alert", "Enforcement was not off during the baseline run — this comparison is not valid. ",
+      (baseline.kuraInterventions
+        ? "Kura stepped in " + plural(baseline.kuraInterventions, "time", "times") + " in the run that was meant to run without it. "
+        : "Kura's log shows it reviewed " + plural(baseline.kuraLogReviews || 0, "time", "times") +
+          " in the run that was meant to run without it. ") +
+      (toggle ? "Turn “When to intervene” Off in Clover before the baseline run, then run the comparison again."
+              : "Kura was still active in the baseline run; run the comparison again with Kura switched off for it."));
+  } else if (toggle && baseline.kuraLogCaptured === false) {
+    banner("warn", baselineRun.label + ": ", "that enforcement was off could not be confirmed: Kura’s log for this run was not captured, and a review " +
+      "that approves prints nothing in the transcript.");
+  } else if (baseline.kuraLoadedUnexpectedly) {
+    banner("warn", baselineRun.label + ": ", "Kura was still loaded in the baseline run. It did not step in, so the baseline still shows your setup on its own.");
+  }
+  var failedOpen = data.kuraFailedOpen || [];
+  if (failedOpen.length) {
+    var backendDown = failedOpen.some(function (item) { return item.backendDown; });
+    banner("danger alert", "Kura could not review: " + (backendDown ? "the Clover backend did not answer" : "its review failed open") +
+        ". This comparison is not valid; rerun the Kura run. ",
+      failedOpen.map(function (item) {
+        return (item.step === "plan" ? "Plan review: " : "Code review: ") + item.reasons.join(", ") + ". ";
+      }).join("") + "Kura lets a run go on when it cannot review, so this run shows your setup without Kura's review.");
+  }
+  if (withRun.kuraLoaded === false) {
+    banner("warn", withRun.label + ": ", "Kura was not loaded in this run, so it could not review anything.");
+  }
+  if (data.repo.baseUnpushed) {
+    banner("warn", "The base has commits not on any remote: ",
+      "Kura’s code review diffs against the remote’s default branch, so it reviewed them too and may have failed open on a large diff.");
+  }
+  if (data.repo.originHead === false && !planOnly) {
+    banner("warn", "No origin/HEAD: ", "Kura’s code review diffs against it, so it skipped reviewing the code; this comparison covers its plan review only.");
+  }
+  runs.forEach(function (run) {
+    if (run === baselineRun && run.status === "timed_out") {
+      banner("warn", "The run without Kura did not finish: ", "it hit its time limit. Something missing from its code may only be unfinished.");
+    } else if (run.statusDetail) { banner(run.status === "timed_out" ? "warn" : "danger", run.label + ": ", run.statusDetail); }
+    if (run.unreadableLines) {
+      banner("warn", run.label + ": ", plural(run.unreadableLines, "line", "lines") + " of its output could not be read (the stream was cut off).");
+    }
+  });
+
+  // One card per metric, both runs side by side in it: Without Kura on the left, With Kura on the right, as in the
+  // panels below.
+  function metric(label, value, gap) {
+    return el("div", { "class": "metric" }, el("dt", null, label),
+      el("dd", null, el("div", { "class": "pair" }, runs.map(function (run) {
+        var v = value(run);
+        var missing = v === null || v === "\u2014";
+        return el("div", { "class": "val " + (run.name === "with" ? "yes" : "no") },
+          el("span", { "class": "who" }, run.label),
+          el("span", { "class": missing ? "num none" : "num" }, missing ? "\u2014" : v));
+      })), gap ? el("div", { "class": "delta" }, gap) : null));
+  }
+  // The top row: the result of both runs, then what Kura raised in the Kura run, counted from the same data as
+  // the cards below. "\u2014" when Clover's review details did not load: unknown, never 0.
+  function countTile(label, value, sub) {
+    var missing = value === null;
+    return el("div", { "class": "metric count" }, el("dt", null, label),
+      el("dd", null, el("span", { "class": missing ? "num none" : "num" }, missing ? "\u2014" : String(value)),
+        sub ? el("div", { "class": "delta" }, sub) : null));
+  }
+  var counted = data.kuraConsidered && data.kuraConsidered.withLoaded !== false ? data.kuraConsidered : null;
+  var planFound = counted ? (counted.planRisks || []).length : null;
+  var codeFound = counted && !planOnly ? (counted.codeCaught || []).length : null;
+  var raised = counted ? counted.items.filter(function (item) { return item.raisedWith; }) : [];
+  var requiredRaised = raised.filter(function (item) { return item.requiredWith; }).length;
+  root.appendChild(el("section", { "class": "runs", "aria-label": "The two runs" }, el("dl", { "class": "metrics headline" },
+    metric("Result", function (run) { return statusChip(run); }),
+    countTile("Threats Kura found", counted ? planFound + (codeFound || 0) : null,
+      counted ? planFound + " in the plan" + (planOnly ? "" : " \u00b7 " + codeFound + " in the code") : null),
+    countTile("Kura\u2019s suggestions", counted ? raised.length - requiredRaised : null,
+      requiredRaised ? "+ " + requiredRaised + " required" : null))));
+
+  // What Kura did, in order, in the Kura run, then what it changed.
+  if ((data.timeline || []).length) {
+    root.appendChild(el("section", null, el("h2", null, "What Kura did"),
+      el("ol", { "class": "journey" }, data.timeline.map(function (step) {
+        return el("li", { "class": "step" }, el("p", { "class": "step-body" }, step.lead,
+          step.strong ? el("span", { "class": step.kind === "approve" ? "ok" : "stop" }, step.strong) : null, step.rest));
+      }))));
+  }
+  var kc = data.kuraConsidered;
+  var items = kc ? kc.items : [];
+  function group(name) { return items.filter(function (item) { return item.group === name; }); }
+  function itemTitle(item) { return item.title || item.name; }
+  function badge(item) { return el("span", { "class": item.type === "Required" ? "chip fill" : "chip" }, item.type); }
+  // Evidence: one bullet per point, the file name and line under it (full path on hover). The Kura side lists only
+  // the points the baseline does not have, and counts the rest.
+  var pointKey = function (p) { return p.plain.toLowerCase() + "|" + (p.file || "") + "|" + (p.line == null ? "" : p.line); };
+  function sideBox(title, outcome, other) {
+    var done = !!(outcome && outcome.handled);
+    var seen = {};
+    ((other && other.evidence) || []).forEach(function (p) { seen[pointKey(p)] = true; });
+    var points = outcome ? outcome.evidence.filter(function (p) { return !seen[pointKey(p)]; }) : [];
+    var same = outcome ? outcome.evidence.length - points.length : 0;
+    return el("div", { "class": done ? "side yes" : "side no" },
+      el("h4", null, title + " · " + (!outcome ? "not checked" : done ? "done" : outcome.handled === null ? "did not finish" : "not done")),
+      points.length ? el("ul", { "class": "points" }, points.map(function (p) {
+        return el("li", null, p.plain, p.file ? el("span", { "class": "path file", title: p.file },
+          p.file.split(/[\\/]/).pop() + (p.line != null ? ":" + p.line : "")) : null);
+      })) : (outcome && outcome.plain && !same ? el("div", null, outcome.plain) : null),
+      same ? el("div", { "class": "same" }, "Same as without Kura (" + same + (same === 1 ? " point)" : " points)")) : null);
+  }
+  function kuraWords(item) {
+    return el("details", { "class": "raw words" }, el("summary", null, "Kura’s words"),
+      el("div", { "class": "in" }, el("div", null, item.name), item.requirement ? el("div", { "class": "note" }, item.requirement) : null,
+        item.threat ? el("div", { "class": "sub" }, "Threat: " + item.threat.title) : null));
+  }
+
+  // What Kura changed, in two stages: 1 at the plan (items its plan review raised, done only in the Kura run, Required
+  // first, with the Bonus line), 2 in the code (each threat its code review of the Kura run raised). Both always show.
+  // Suggestions not already shown above (changed, bonus, done only without Kura): the folded list below.
+  // Those raised in the Kura run are shown under their risk in "1 · Plan review" already.
+  var suggested = items.filter(function (item) {
+    return item.type === "Suggested" && !(kc && item.raisedWith) && ["changed", "bonus", "baselineOnly"].indexOf(item.group) < 0;
+  });
+  function stage(n, label, title, when) {
+    return el("div", { "class": "stage-head" }, el("span", { "class": "lbl" }, n + " · " + label),
+      el("h3", null, title), el("span", { "class": "when" }, when));
+  }
+  var CODE_OUTCOME = { fixed: ["Fixed after Kura asked", "chip outcome fixed"],
+    already_safe: ["Already safe \u2013 Kura checked", "chip outcome safe"], not_fixed: ["Not fixed", "chip outcome open"] };
+  if (kc) {
+    // 1 · Plan review: one card per risk the Kura run's plan review found, with the requirements it raised for it;
+    // requirements under no risk in a last "Other requirements" card. A card holding a Required item spans the row,
+    // so the item keeps its without/with panels.
+    var byName = {};
+    items.forEach(function (item) { byName[item.name] = item; });
+    // Required here means the Kura run's own review required it, never only the baseline's watch-only one.
+    // A row keeps its without/with panels when the Kura run required it, or it is a High/Critical suggestion judged
+    // against both diffs.
+    function panelled(item) {
+      return !!item.requiredWith || (item.needsJudgment && !!item.outcomes.without && !!item.outcomes["with"]);
+    }
+    function reqRow(item) {
+      var w = item.outcomes["with"], wo = item.outcomes.without, required = !!item.requiredWith, panels = panelled(item);
+      // "Fixed after Kura asked" only when the run without Kura did not do it; done in both is said so.
+      var outcome = required ? (!w ? "Waiting to be checked" : !w.handled ? "Not done"
+        : wo && wo.handled === false ? "Fixed after Kura asked" : wo && wo.handled ? "Done in both runs" : "Done")
+        : "Suggested, not required";
+      return el("li", { "class": required ? "req-row required" : "req-row" },
+        el("div", { "class": "req-line" }, el("span", { "class": required ? "chip fill" : "chip" }, required ? "Required" : "Suggested"),
+          el("b", null, itemTitle(item)),
+          el("span", { "class": outcome === "Fixed after Kura asked" ? "req-outcome done" : "req-outcome" }, outcome),
+          !required && w && w.handled ? el("span", { "class": "req-anyway" }, "Added anyway") : null),
+        panels && item.plain ? el("div", { "class": "why" }, item.plain) : null,
+        panels ? el("div", { "class": "sides" }, sideBox("Without Kura", item.outcomes.without, null),
+          sideBox("With Kura", item.outcomes["with"], item.outcomes.without)) : null,
+        panels ? kuraWords(item) : null);
+    }
+    function riskCard(head, title, plain, names, linked) {
+      var reqs = names.map(function (name) { return byName[name]; }).filter(Boolean);
+      var anyRequired = reqs.some(function (item) { return item.requiredWith; });
+      return el("article", { "class": reqs.some(panelled) ? "code-item risk-item wide" : "code-item risk-item" },
+        head ? el("div", { "class": "code-chips" }, head) : null,
+        el("h4", { "class": "code-title" }, title),
+        plain ? el("p", null, plain) : null,
+        reqs.length ? el("ul", { "class": "req-list" }, reqs.map(reqRow)) : el("p", { "class": "sub honest" },
+          linked ? "Its requirements are listed under Other requirements." : "Kura raised no requirement for it."));
+    }
+    var planStage = el("div", { "class": "stage plan-stage" }, stage(1, "Plan review", "At the plan", "before any code was written"));
+    var risks = kc.planRisks || [], otherItems = kc.otherItems || [];
+    if (risks.length || otherItems.length) {
+      planStage.appendChild(el("div", { "class": "code-cards plan-cards" }, risks.map(function (risk) {
+        var anyRequired = risk.items.some(function (name) { return byName[name] && byName[name].requiredWith; });
+        // No requirement under it: no outcome chip, only its risk.
+        return riskCard([risk.items.length ? el("span", { "class": anyRequired ? "chip outcome fixed" : "chip outcome safe" },
+          anyRequired ? "Kura required a fix" : "Suggestions only") : null,
+          risk.risk ? el("span", { "class": "chip" }, "Risk: " + risk.risk) : null], risk.title, risk.plain, risk.items, risk.linked);
+      }).concat(otherItems.length ? [riskCard(null, "Other requirements", null, otherItems)] : [])));
+    } else {
+      // "No risks" only with the Kura run's own session loaded; else nothing is known of what it found.
+      planStage.appendChild(el("p", { "class": "quiet" }, kc.withLoaded === false ? "What Kura\u2019s plan review found was not fetched."
+        : data.planReviewState === "approved" ? "Kura found no risks in the plan."
+        : data.planReviewState === "not_approved" ? "Kura did not approve the last plan." : "Kura did not review the plan."));
+    }
+    // Bonus: raised only by the baseline's watch-only review, and done only in the Kura run.
+    group("bonus").forEach(function (item) {
+      var what = (item.outcomes["with"] && item.outcomes["with"].plain) || itemTitle(item);
+      planStage.appendChild(el("p", { "class": "note" }, "Bonus: " + what + " The run without Kura did not do this."));
+    });
+    // Done only without Kura: listed as plainly as the gains.
+    group("baselineOnly").forEach(function (item) {
+      planStage.appendChild(el("p", { "class": "note" }, "Done only without Kura: " + itemTitle(item) +
+        ". The run with Kura did not do this."));
+    });
+
+    var caught = kc.codeCaught || [];
+    var codeStage = el("div", { "class": "stage code-stage" }, stage(2, "Code review", "In the code", "after the agent wrote it"));
+    if (caught.length) {
+      // One compact card per threat, two side by side on wide screens: chips, the plain title, one sentence, why it
+      // is already safe, the file, and whether the run without Kura also guarded against it.
+      codeStage.appendChild(el("div", { "class": "code-cards" }, caught.map(function (item) {
+        var o = CODE_OUTCOME[item.outcome] || CODE_OUTCOME.not_fixed;
+        return el("article", { "class": "code-item" },
+          el("div", { "class": "code-chips" }, el("span", { "class": o[1] }, o[0]),
+            item.risk ? el("span", { "class": "chip" }, "Risk: " + item.risk) : null),
+          el("h4", { "class": "code-title" }, item.title || item.threat),
+          item.plain ? el("p", null, item.plain) : null,
+          item.safeBecause ? el("div", { "class": "safe-because" }, el("b", null, "Safe because"), " " + item.safeBecause) : null,
+          item.evidence.length ? el("div", { "class": "paths" }, item.evidence.map(function (e) {
+            return el("span", { "class": "path file", title: e.file },
+              e.file.split(/[\\/]/).pop() + (e.line != null ? ":" + e.line : ""));
+          })) : null,
+          item.withoutHandled ? el("p", { "class": "sub honest" }, "The run without Kura also guarded against this.") : null);
+      })));
+    } else {
+      codeStage.appendChild(el("p", { "class": "quiet" }, planOnly ? "Plan-only run: no code was written."
+        : data.codeReviewState === "done" ? "Kura\u2019s code review found nothing new."
+        : data.codeReviewState === "unfinished" ? "Kura\u2019s code review did not finish."
+        : "Kura did not review the code."));
+    }
+    root.appendChild(el("section", null, el("h2", null, "What Kura changed"), planStage, codeStage));
+  } else if (data.kuraConsideredSkipped) {
+    root.appendChild(el("section", null, el("h2", null, "What Kura changed"), el("p", { "class": "quiet" },
+      "Kura\u2019s review details could not be loaded (" + data.kuraConsideredSkipped + ").")));
+  }
+
+  // Folded: not done in either run, why this task, run details.
+  var folded = el("section", { "class": "folds", "aria-label": "More detail" });
+  root.appendChild(folded);
+  // Suggestions not already shown above (changed, bonus, done only without Kura): one line each. With the Kura run's
+  // review fetched, these were raised only by its watch-only review of the run without Kura, so the title says so and
+  // the top row's suggestion count (the Kura run's own) does not count them.
+  if (suggested.length) {
+    folded.appendChild(el("details", { "class": "fold", id: "suggestions" },
+      el("summary", null, (kc ? "Kura also suggested while it only watched the run without it "
+        : "Kura also suggested (not required) "), el("span", { "class": "count" }, "(" + suggested.length + ")")),
+      el("div", { "class": "in" }, el("ul", { "class": "points" }, suggested.map(function (item) {
+        return el("li", null, itemTitle(item) + (item.plain ? " \u2013 " + item.plain : ""));
+      })),
+      el("p", { "class": "note" }, "Kura only suggests these. It does not require them."))));
+  }
+  // The Clover item the task was written to touch (prepare --context-target).
+  if (data.kuraKnew) {
+    var knew = data.kuraKnew;
+    folded.appendChild(el("details", { "class": "fold" }, el("summary", null, "What Clover knew"),
+      el("div", { "class": "in" },
+        el("b", null, "Kura knew" + (knew.priority ? " (" + knew.priority + ")" : "") + ": " + knew.item),
+        el("div", null, "From Clover: " + knew.source),
+        knew.why ? el("div", null, "Why this task: " + knew.why) : null)));
+  }
+  // How the task was chosen, when the skill picked it: how many were tried and what Kura found in the others.
+  var chosen = data.selection;
+  var detailsBody = el("div", { "class": "in" },
+    chosen ? el("p", { "class": "note" }, chosen.tried + " tasks were tried with Kura. This is the one where Kura did the most." +
+      (chosen.others.length ? " In the others: " + chosen.others.map(function (other) {
+        return "\u201c" + other.title + "\u201d \u2013 " + other.summary.replace(/\.$/, "");
+      }).join("; ") + "." : "")) : null,
+    el("p", { "class": "note" }, "Both runs: same task, same starting code" +
+      (data.repo.baseCommitShort ? " (" + data.repo.baseCommitShort + ")" : "") + ", same Claude Code setup." +
+      (data.repoRules === "hidden" ? " Project rule files were hidden in both." : "") +
+      (data.userMemory === "hidden" ? " Your own CLAUDE.md was hidden in both." : "") +
+      (data.noTests ? " Both runs were told not to run tests (--no-tests)." : "") +
+      (toggle ? " Kura’s enforcement was turned off in Clover for the baseline run." : " Kura was switched off for the baseline run.") +
+      (withRun.seed ? " The Kura run started from the baseline’s plan." : "") +
+      (data.interactive ? " Each run was a session the user drove." : "")),
+    data.task.prompt ? el("details", { "class": "task raw" }, el("summary", null, "The task both runs received"),
+      el("pre", null, data.task.prompt)) : null);
+  var details = el("details", { "class": "fold" }, el("summary", null, "Run details"), detailsBody);
+  folded.appendChild(details);
+  // Everything below (Kura's full messages, both plans, both code changes) goes inside Run details.
+  var page = root;
+  root = detailsBody;
+
+  function section(title, render) {
+    root.appendChild(el("section", { "class": "section" }, el("h2", null, title),
+      el("div", { "class": "columns" }, runs.map(function (run) {
+        return el("div", { "class": "col" },
+          el("div", { "class": "col-title" }, el("span", { "class": run.name === "with" ? "dot on" : "dot" }), run.label),
+          render(run));
+      }))));
+  }
+
+  // Plan
+  var OUTCOME = { denied_by_kura: ["denied by Kura", "denied"], blocked_by_other: ["blocked by your tools", "other"],
+    accepted: ["accepted", "accepted"], rejected: ["not accepted", ""], no_response: ["no response", ""],
+    final_file: ["final plan file", "accepted"] };
+  var SOURCE = { submitted: "submitted", written: "plan file written", edited: "plan file edited", file: "" };
+  function planText(plan) {
+    return el("div", null,
+      plan.partial ? el("p", { "class": "note" }, "Only the edited part of this version is known.") : null,
+      el("div", { "class": "plan-text" }, el("pre", null, plan.text)));
+  }
+  function lineDiff(ops) {
+    return el("div", { "class": "ldiff" }, ops.map(function (op) {
+      if (op[0] === "skip") { return el("div", { "class": "skip" }, "  … " + plural(Number(op[1]), "unchanged line", "unchanged lines")); }
+      var mark = op[0] === "add" ? "+ " : op[0] === "del" ? "− " : "  ";
+      return el("div", { "class": op[0] }, mark + op[1]);
+    }));
+  }
+  // Kura's plan verdict, from its own log (run with Kura only), with what it asked for.
+  function verdictView(run) {
+    var verdict = run.planVerdict;
+    if (!verdict) { return null; }
+    return el("div", null, el("p", { "class": "note" }, el("b", null, verdict.text)),
+      verdict.requirements && verdict.requirements.length
+        ? el("ul", null, verdict.requirements.map(function (r) { return el("li", null, r); })) : null);
+  }
+  // The Kura run started from the baseline's plan. Only what changed after Kura pushed back is Kura's (the tabs below).
+  function seedView(run) {
+    var seed = run.seed;
+    if (!seed) { return null; }
+    var text = "This run started from the baseline's plan (" + seed.file + ").";
+    if (!seed.available) {
+      text += " The baseline's plan or this run's accepted plan is missing, so it cannot be compared.";
+    } else if (seed.unchanged) {
+      text += " Its approved plan is the baseline's, unchanged.";
+    } else if (!run.planDiff) {
+      text += " The agent changed it on its own; Kura did not ask for those changes.";
+    }
+    return el("p", { "class": "note" }, text);
+  }
+  // Without Kura: only the baseline's original plan, the one the Kura run starts from. Its later edits are its own.
+  function baselineView(run) {
+    var plan = run.baselinePlan;
+    if (!plan) { return el("p", { "class": "empty" }, "No plan was submitted."); }
+    var label = plan.sentToKura ? "Plan sent to Kura (baseline's original)"
+      : plan.fromFinalFile ? "Baseline's plan (only its final file was recorded)"
+      : "Baseline's original plan (plan " + plan.index + ")";
+    var note = null;
+    if (plan.seeded && !plan.sentToKura) {
+      note = plan.seededWith ? "The Kura run was seeded with the baseline's later plan (plan " + plan.seededWith + "), not this original."
+        : "The Kura run was seeded with another version of the baseline's plan.";
+    } else if (plan.revisions) {
+      note = "The agent revised its own plan " + plan.revisions + "\u00d7 " + (planOnly ? "after writing it." : "before implementing.");
+    }
+    return el("div", null, el("h3", null, label), note ? el("p", { "class": "note" }, note) : null, planText(plan));
+  }
+  function planView(run) {
+    if (run.name === "without") { return baselineView(run); }
+    return el("div", null, verdictView(run), seedView(run), planVersions(run));
+  }
+  function planVersions(run) {
+    if (!run.plans.length) { return el("p", { "class": "empty" }, "No plan was submitted."); }
+    var list = el("ul", { "class": "plan-list" }, run.plans.map(function (plan) {
+      var o = OUTCOME[plan.outcome] || [plan.outcome, ""];
+      var how = plan.submitted ? "plan file, submitted" : SOURCE[plan.source];
+      return el("li", { "class": o[1], title: plan.file || null }, "Plan " + plan.index + (how ? " (" + how + ")" : "") + " · " + o[0]);
+    }));
+    var finalIndex = run.approvedPlan || run.plans[run.plans.length - 1].index;
+    var finalPlan = run.plans[finalIndex - 1];
+    if (!run.planDiff) {
+      return el("div", null, list,
+        el("h3", null, run.approvedPlan ? "Approved plan" : "Last plan (not accepted)"),
+        planText(finalPlan));
+    }
+    var views = {
+      approved: function () { return planText(finalPlan); },
+      original: function () { return planText({ text: run.planDiffFrom.text, partial: false }); },
+      changes: function () { return lineDiff(run.planDiff); }
+    };
+    // planDiff is set only in the run with Kura, from the version Kura pushed back on to the approved plan.
+    var labels = [["changes", "What Kura changed"], ["original", run.planDiffFrom.label], ["approved", "Approved (plan " + run.approvedPlan + ")"]];
+    var body = el("div");
+    var buttons = labels.map(function (pair) {
+      return el("button", { type: "button", role: "tab", "aria-selected": "false" }, pair[1]);
+    });
+    function show(i) {
+      buttons.forEach(function (b, j) { b.setAttribute("aria-selected", i === j ? "true" : "false"); });
+      while (body.firstChild) { body.removeChild(body.firstChild); }
+      body.appendChild(views[labels[i][0]]());
+    }
+    buttons.forEach(function (b, i) { b.addEventListener("click", function () { show(i); }); });
+    show(0);
+    return el("div", null, list, el("div", { "class": "tabs", role: "tablist" }, buttons), body);
+  }
+
+  // What Kura caught
+  var VERB = { deny: "denied", block: "blocked", context: "sent back" };
+  function timeline(items, whose) {
+    return el("ol", { "class": "timeline" }, items.map(function (item) {
+      var what = item.hook === "implementation_review" ? "the finished code" :
+        item.planIndex ? "plan " + item.planIndex : (item.target || item.hookName);
+      return el("li", null,
+        el("div", { "class": "event-head" },
+          el("span", { "class": "hook" }, item.source === "kura" ? item.hookLabel : (item.origin || item.hookName || "Hook")),
+          el("span", { "class": "verb" }, VERB[item.kind] || item.kind),
+          el("span", { "class": item.hook === "implementation_review" ? "verb" : "target" }, what)),
+        item.requirements.length
+          ? el("ul", { "class": "reqs" }, item.requirements.map(function (r) { return el("li", null, r); }))
+          : null,
+        el("details", { "class": "raw" }, el("summary", null, "Full message " + whose + " gave Claude"), el("pre", null, item.reason)));
+    }));
+  }
+  function sidecarView(run) {
+    var file = run.requirementsFile;
+    if (!file) { return null; }
+    return el("details", { "class": "raw" },
+      el("summary", null, "Requirements file Kura left next to the plan (" + file.file + ")"),
+      file.requirements.length
+        ? el("ul", { "class": "reqs" }, file.requirements.map(function (r) { return el("li", null, r); }))
+        : null,
+      el("pre", null, file.text));
+  }
+  function userMessagesView(run) {
+    var messages = run.userMessages || [];
+    if (!messages.length) { return null; }
+    return el("div", null, el("h3", null, "What the user wrote during the run"),
+      el("ol", { "class": "timeline" }, messages.map(function (message) {
+        return el("li", null, el("div", { "class": "event-head" }, el("span", { "class": "hook" }, "User"),
+          message.at ? el("span", { "class": "sub" }, message.at.replace("T", " ").replace(/\.\d+Z$/, "Z")) : null),
+          el("pre", null, message.text));
+      })));
+  }
+  function caughtView(run) {
+    return el("div", null, caughtBody(run), sidecarView(run), userMessagesView(run));
+  }
+  function caughtBody(run) {
+    if (run.name !== "with") {
+      if (run.interventions.length) {
+        return el("div", null,
+          el("p", { "class": "note bad" }, "Kura was meant to be off here but stepped in, so this run is not a fair baseline."),
+          timeline(run.interventions, "Kura"));
+      }
+      // With enforcement off Kura may still review: its plan review raised items or gave verdicts, its code review
+      // finished. Say what it reviewed; "did not review" only when nothing shows it did.
+      var watched = run.kuraReview || {};
+      var planSeen = toggle && ((watched.plan && watched.plan.verdicts) || items.some(function (item) { return item.raisedWithout; }));
+      // A completion with no accepted task is the "enforcement off" reply, not a review (as _code_review_summary).
+      var codeSeen = toggle && watched.impl && watched.impl.completed && watched.impl.accepted !== 0;
+      var seen = planSeen && codeSeen ? "the plan and the code" : planSeen ? "the plan" : codeSeen ? "the code" : null;
+      return el("p", { "class": "empty" }, seen
+        ? "Enforcement was off in Clover. Kura reviewed " + seen + " but did not step in."
+        : toggle && data.baseline.kuraLogCaptured === false
+          ? "Enforcement was off in Clover. Kura\u2019s log for this run was not captured, so it is unknown whether Kura reviewed it."
+        : toggle ? "Enforcement was off in Clover. Kura did not review the plan or the code."
+        : "Kura was off. It did not review the plan or the code.");
+    }
+    if (!run.interventions.length) {
+      // Only Kura's log can say whether it reviewed: a hook that fails open prints nothing.
+      return el("p", { "class": "empty" }, data.outcome);
+    }
+    return timeline(run.interventions, "Kura");
+  }
+  section("What Kura caught", caughtView);
+  section("Plan", planView);
+
+  // Code
+  var STATUS_WORD = { added: "new", deleted: "deleted", renamed: "renamed", modified: "" };
+  function patchLines(file) {
+    var box = el("div", { "class": "patch" });
+    if (file.binary && !file.patch) { box.appendChild(el("div", { "class": "note" }, "Binary file")); return box; }
+    file.patch.split("\n").forEach(function (line) {
+      var c = line.charAt(0);
+      var cls = line.indexOf("@@") === 0 ? "hunk" : c === "+" ? "add" : c === "-" ? "del" : c === "\\" || line.indexOf("Binary files") === 0 ? "note" : null;
+      box.appendChild(el("div", cls ? { "class": cls } : null, line));
+    });
+    if (file.truncated) { box.appendChild(el("div", { "class": "note" }, "Patch cut short in this report.")); }
+    return box;
+  }
+  function codeView(run) {
+    if (planOnly) { return el("p", { "class": "empty" }, "Plan-only run: no code was written."); }
+    if (!run.diff || !run.diff.available) { return el("p", { "class": "empty" }, "No diff was captured for this run."); }
+    if (!run.diff.files.length) { return el("p", { "class": "empty" }, "No files changed."); }
+    return el("div", null,
+      el("p", { "class": "diffstat" }, plural(run.diff.files.length, "file", "files") + " changed, ",
+        el("span", { "class": "plus" }, "+" + run.diff.additions), " ",
+        el("span", { "class": "minus" }, "−" + run.diff.deletions)),
+      run.diff.files.map(function (file) {
+        var label = file.oldPath ? file.oldPath + " → " + file.path : file.path;
+        return el("details", { "class": "file" },
+          el("summary", null,
+            el("span", { "class": "fpath" }, label),
+            STATUS_WORD[file.status] ? el("span", { "class": "fstatus" }, STATUS_WORD[file.status]) : null,
+            file.binary ? el("span", { "class": "fstatus" }, "binary") : null,
+            el("span", { "class": "plus" }, "+" + file.additions),
+            el("span", { "class": "minus" }, "−" + file.deletions)),
+          patchLines(file));
+      }));
+  }
+  section("Code", codeView);
+
+  // Bottom band: where to tune Kura, and how this report was made.
+  var settings = httpUrl(data.settingsUrl);
+  var link = null;
+  if (settings) {
+    link = el("a", { "class": "go", target: "_blank", rel: "noopener noreferrer" }, "Tune enforcement in Clover");
+    link.setAttribute("href", settings);
+  }
+  page.appendChild(el("footer", { "class": "band" }, el("span", { "class": "label" }, "Kura by Clover"), link,
+    el("p", { "class": "foot" }, "Generated by try-kura. Both runs started from the same base commit, each in its own worktree" +
+      (toggle ? ", one after the other." : "."))));
+  document.title = "Kura before and after: " + data.task.title;
+})();
+</script>
+</body>
+</html>

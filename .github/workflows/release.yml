@@ -64,6 +64,14 @@ jobs:
       #                               entries, released under
       #                               "clover-for-developers-v<version>"
       #                               (skills + MCP only, no binaries).
+      #   clover-try-kura           — the try-kura skill (a before/after run of
+      #                               a task with and without Kura), versioned
+      #                               on its own across its Claude manifest and
+      #                               its Claude marketplace entry, released
+      #                               under "clover-try-kura-v<version>" (one
+      #                               skill, no MCP, no hooks, no binaries). A
+      #                               tree it has not reached yet (the public
+      #                               repo before its first promote) skips it.
       #
       # Channels: this workflow ships in the tree that clover-hook-source
       # assembles for BOTH the public marketplace (agentic-security-marketplace)
@@ -190,10 +198,14 @@ jobs:
           set_subplugin_version() {
             local dir=$1 claude_name=$2 cursor_name=$3 v=$4
             jq --arg v "$v" '.version = $v' "$dir/.claude-plugin/plugin.json" > tmp.json && mv tmp.json "$dir/.claude-plugin/plugin.json"
-            jq --arg v "$v" '.version = $v' "$dir/.cursor-plugin/plugin.json" > tmp.json && mv tmp.json "$dir/.cursor-plugin/plugin.json"
             jq --arg v "$v" --arg n "$claude_name" '(.plugins[] | select(.name == $n) | .version) = $v' .claude-plugin/marketplace.json > tmp.json && mv tmp.json .claude-plugin/marketplace.json
             jq --arg v "$v" --arg n "$cursor_name" '(.plugins[] | select(.name == $n) | .version) = $v' .cursor-plugin/marketplace.json > tmp.json && mv tmp.json .cursor-plugin/marketplace.json
-            git add "$dir/.claude-plugin/plugin.json" "$dir/.cursor-plugin/plugin.json" .claude-plugin/marketplace.json .cursor-plugin/marketplace.json
+            git add "$dir/.claude-plugin/plugin.json" .claude-plugin/marketplace.json .cursor-plugin/marketplace.json
+            # A Claude-only plugin (clover-try-kura) ships no Cursor manifest.
+            if [ -f "$dir/.cursor-plugin/plugin.json" ]; then
+              jq --arg v "$v" '.version = $v' "$dir/.cursor-plugin/plugin.json" > tmp.json && mv tmp.json "$dir/.cursor-plugin/plugin.json"
+              git add "$dir/.cursor-plugin/plugin.json"
+            fi
             # Codex installs from this manifest and caches by its version, so a
             # bump that misses it leaves Codex users on the old content. Guarded
             # like set_clover_version's, for a tree promoted before the plugin
@@ -273,14 +285,14 @@ jobs:
           # list of agent trees: a tree added for the next agent ships from its
           # first commit.
           #
-          # Excluded: the two secondary plugins (released below), the two
+          # Excluded: the secondary plugins (released below), the two
           # shared marketplace manifests (an edit to another plugin's entry must
           # not release clover; clover's own entries are kept in lockstep by the
           # bump below), CI and tests, and the root docs. .plugin/'s
           # marketplace.json lists only clover, so unlike the shared ones it
           # stays in.
           CLOVER_PATHS=(.
-            ':(exclude)clover-for-security-teams' ':(exclude)clover-for-developers'
+            ':(exclude)clover-for-security-teams' ':(exclude)clover-for-developers' ':(exclude)clover-try-kura'
             ':(exclude).claude-plugin/marketplace.json' ':(exclude).cursor-plugin/marketplace.json'
             ':(exclude).github' ':(exclude)tests'
             ':(exclude)README.md' ':(exclude)USAGE.md' ':(exclude)LICENSE')
@@ -366,6 +378,40 @@ jobs:
           fi
           DEV_TAG="clover-for-developers-v$DEV_V"
 
+          # ---- clover-try-kura -----------------------------------------------
+          # Absent until its first promote reaches this repo: skip it, never fail.
+          TRYKURA_PATHS=(clover-try-kura)
+          TRYKURA_RELEASE=false
+          TRYKURA_TAG=""
+          if [ ! -f clover-try-kura/.claude-plugin/plugin.json ]; then
+            echo "clover-try-kura: not in this tree yet — skipping."
+          else
+            TRYKURA_V=$(jq -r '.version' clover-try-kura/.claude-plugin/plugin.json)
+            if [ "$IS_BETA" = true ]; then
+              LAST_BETA=$(latest_beta_tag "clover-try-kura-v")
+              if [ -z "$LAST_BETA" ] || changed_since "$LAST_BETA" "${TRYKURA_PATHS[@]}"; then
+                TRYKURA_V=$(next_free_beta "clover-try-kura-v" "$(train_base clover-try-kura "$TRYKURA_V")")
+                set_subplugin_version clover-try-kura clover-try-kura clover-try-kura "$TRYKURA_V"
+                git commit -m "chore(clover-try-kura): beta release $TRYKURA_V [skip ci]"
+                BUMPED=true
+                TRYKURA_RELEASE=true
+              else
+                echo "clover-try-kura: no content changes since $LAST_BETA — skipping."
+              fi
+            elif ! tag_exists "clover-try-kura-v$TRYKURA_V"; then
+              TRYKURA_RELEASE=true
+            elif changed_since "clover-try-kura-v$TRYKURA_V" "${TRYKURA_PATHS[@]}"; then
+              TRYKURA_V=$(next_free_patch "clover-try-kura-v" "$TRYKURA_V")
+              set_subplugin_version clover-try-kura clover-try-kura clover-try-kura "$TRYKURA_V"
+              git commit -m "chore(clover-try-kura): bump version to $TRYKURA_V [skip ci]"
+              BUMPED=true
+              TRYKURA_RELEASE=true
+            else
+              echo "clover-try-kura: no content changes since clover-try-kura-v$TRYKURA_V — skipping."
+            fi
+            TRYKURA_TAG="clover-try-kura-v$TRYKURA_V"
+          fi
+
           # Pin Kura's entry in the same push, ahead of the tag (see
           # commit_clover_pin). The manifest is excluded from CLOVER_PATHS, so
           # the pin never cuts another release.
@@ -414,4 +460,10 @@ jobs:
             git tag "$DEV_TAG"
             git push origin "$DEV_TAG"
             gh release create "$DEV_TAG" --title "$DEV_TAG" "${SECONDARY_FLAGS[@]}" --generate-notes
+          fi
+
+          if [ "$TRYKURA_RELEASE" = true ] && ! tag_exists "$TRYKURA_TAG"; then
+            git tag "$TRYKURA_TAG"
+            git push origin "$TRYKURA_TAG"
+            gh release create "$TRYKURA_TAG" --title "$TRYKURA_TAG" "${SECONDARY_FLAGS[@]}" --generate-notes
           fi

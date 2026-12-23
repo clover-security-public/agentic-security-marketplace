@@ -1,6 +1,6 @@
 {
   "name": "clover-for-developers",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "Clover's security assistant for developers. Kick off a security/design review on the change you are working on, get security feedback on a design document (a link to it), and read back the reviews you have access to — answered in natural language, right inside your coding agent.",
   "author": {
     "name": "Clover Security"
@@ -25,6 +25,8 @@
       "Security reviews for your change",
       "Review status and findings"
     ],
+    "logo": "./assets/clover-icon.png",
+    "composerIcon": "./assets/clover-icon.png",
     "defaultPrompt": [
       "Ask Clover to run a security review on the change I am working on."
     ],

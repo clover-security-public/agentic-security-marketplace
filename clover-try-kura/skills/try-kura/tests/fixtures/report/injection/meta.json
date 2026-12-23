@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "mode": "implement",
+  "task": {
+    "source": "jira",
+    "key": "</script><img src=x onerror=alert(1)>",
+    "title": "Reset </script><img src=x onerror=alert(1)>"
+  },
+  "repo": {
+    "name": "shop-api",
+    "baseCommit": "3f9c2a1b7e5d4c3b2a1908f7e6d5c4b3a2918070",
+    "baseBranch": "main"
+  },
+  "kuraPluginId": "clover@clover-security",
+  "settingsUrl": "javascript:alert(1)",
+  "model": "claude-opus-5-5",
+  "runs": {
+    "without": {
+      "branch": "try-kura/without-20261202-101500",
+      "worktree": "/tmp/try-kura/20261202-101500/without",
+      "exitCode": 0,
+      "startedAt": "2026-12-02T10:15:00Z",
+      "endedAt": "2026-12-02T10:21:40Z",
+      "kuraLoaded": false,
+      "timedOut": false
+    },
+    "with": {
+      "branch": "try-kura/with-20261202-101500",
+      "worktree": "/tmp/try-kura/20261202-101500/with",
+      "exitCode": 0,
+      "startedAt": "2026-12-02T10:15:00Z",
+      "endedAt": "2026-12-02T10:29:05Z",
+      "kuraLoaded": true,
+      "timedOut": false
+    }
+  }
+}

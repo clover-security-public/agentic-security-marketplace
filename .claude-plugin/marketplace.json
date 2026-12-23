@@ -11,12 +11,11 @@
       "displayName": "Clover Security - Kura",
       "source": {
         "source": "url",
-        "url": "https://github.com/clover-security-public/agentic-security-marketplace.git",
-        "sha": "1e2ba486e9c2c5c889dd312a72483d43faaa733a"
+        "url": "https://github.com/clover-security-public/agentic-security-marketplace.git"
       },
       "description": "Ship secure code at agent speed. Clover silently reviews every plan, surfaces missing security requirements, and folds them into the work before a single line is written — no questions, no detours.",
       "category": "security",
-      "version": "0.1.117",
+      "version": "0.1.118",
       "homepage": "https://docs.cloversec.io/product-guides/kura-securing-agentic-development/about-kura",
       "hooks": {
         "SessionStart": [
@@ -138,7 +137,7 @@
       "source": "./clover-for-security-teams",
       "description": "Ask Clover about your application's security posture from inside your coding agent. Run security reviews, surface threats and required controls, and design securely, answered in natural language.",
       "category": "security",
-      "version": "0.1.20",
+      "version": "0.1.21",
       "homepage": "https://github.com/clover-security-public/agentic-security-marketplace#readme",
       "hooks": {
         "SessionStart": [
@@ -146,7 +145,7 @@
             "hooks": [
               {
                 "type": "command",
-                "command": "bash ${CLAUDE_PLUGIN_ROOT}/scripts/check-update.sh",
+                "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/check-update.sh\"",
                 "async": true,
                 "timeout": 30
               }
@@ -171,7 +170,7 @@
       "source": "./clover-for-developers",
       "description": "Clover's security assistant for developers. Kick off a security/design review on the change you are working on, get security feedback on a design review (by its link), and read back the reviews you have access to — answered in natural language.",
       "category": "security",
-      "version": "0.1.8",
+      "version": "0.1.9",
       "homepage": "https://github.com/clover-security-public/agentic-security-marketplace#readme",
       "hooks": {
         "SessionStart": [
@@ -179,7 +178,7 @@
             "hooks": [
               {
                 "type": "command",
-                "command": "bash ${CLAUDE_PLUGIN_ROOT}/scripts/check-update.sh",
+                "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/check-update.sh\"",
                 "async": true,
                 "timeout": 30
               }
@@ -197,6 +196,18 @@
           "timeout": 800000
         }
       }
+    },
+    {
+      "name": "clover-try-kura",
+      "displayName": "Clover - Try Kura",
+      "source": "./clover-try-kura",
+      "description": "See what Kura adds on your own code: runs a task with and without Kura and opens a before/after report.",
+      "category": "security",
+      "version": "0.1.0",
+      "homepage": "https://github.com/clover-security-public/agentic-security-marketplace#readme",
+      "skills": [
+        "./skills/try-kura"
+      ]
     }
   ]
 }

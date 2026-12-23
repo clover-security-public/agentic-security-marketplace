@@ -19,7 +19,10 @@ jobs:
                           clover-for-security-teams/.codex-plugin/plugin.json \
                           clover-for-developers/.claude-plugin/plugin.json \
                           clover-for-developers/.cursor-plugin/plugin.json \
-                          clover-for-developers/.codex-plugin/plugin.json; do
+                          clover-for-developers/.codex-plugin/plugin.json \
+                          clover-try-kura/.claude-plugin/plugin.json; do
+            # clover-try-kura is absent from the public repo until its first promote.
+            case "$manifest" in clover-try-kura/*) [ -f "$manifest" ] || continue ;; esac
             echo "Checking $manifest..."
             jq empty "$manifest"
             NAME=$(jq -r '.name' "$manifest")
@@ -82,6 +85,22 @@ jobs:
               exit 1
             fi
           done
+
+      # clover-try-kura is a Claude-only skill plugin: its manifest and its
+      # Claude marketplace entry must agree. Absent until its first promote.
+      - name: Check clover-try-kura version is in sync
+        run: |
+          if [ ! -f clover-try-kura/.claude-plugin/plugin.json ]; then
+            echo "clover-try-kura: not in this tree yet"
+            exit 0
+          fi
+          PLUGIN=$(jq -r '.version' clover-try-kura/.claude-plugin/plugin.json)
+          MARKET=$(jq -r '.plugins[] | select(.name == "clover-try-kura") | .version' .claude-plugin/marketplace.json)
+          echo "clover-try-kura: claude/plugin=$PLUGIN claude/marketplace=$MARKET"
+          if [ -z "$PLUGIN" ] || [ "$PLUGIN" != "$MARKET" ]; then
+            echo "ERROR: clover-try-kura version is out of sync — its Claude manifest and marketplace entry must match" >&2
+            exit 1
+          fi
 
       # Both IDEs share one directory per plugin, holding a .claude-plugin and a
       # .cursor-plugin manifest side by side. The two MCP configs are kept apart

@@ -1,0 +1,143 @@
+{
+ "data": {
+  "kuraFailedOpen": [],
+  "baseline": {
+   "valid": true
+  },
+  "kuraConsideredSkipped": null,
+  "runs": {
+   "with": {
+    "status": "completed",
+    "kuraLoaded": true,
+    "stats": {
+     "durationMs": 183949,
+     "costUsd": 1.1814978
+    },
+    "diff": {
+     "available": true,
+     "files": [
+      "f0",
+      "f1",
+      "f2"
+     ]
+    }
+   },
+   "without": {
+    "status": "completed",
+    "kuraLoaded": true,
+    "stats": {
+     "durationMs": 128402,
+     "costUsd": 1.0559530000000001
+    },
+    "diff": {
+     "available": true,
+     "files": [
+      "f0",
+      "f1",
+      "f2"
+     ]
+    }
+   }
+  },
+  "kuraConsidered": {
+   "planRisks": [
+    {
+     "risk": "Medium"
+    }
+   ],
+   "codeCaught": [],
+   "items": [
+    {
+     "type": "Suggested",
+     "risk": "Medium",
+     "requiredWith": false,
+     "raisedWith": true,
+     "outcomes": {
+      "without": null,
+      "with": null
+     }
+    },
+    {
+     "type": "Suggested",
+     "risk": "Medium",
+     "requiredWith": false,
+     "raisedWith": false,
+     "outcomes": {
+      "without": null,
+      "with": null
+     }
+    },
+    {
+     "type": "Suggested",
+     "risk": "Medium",
+     "requiredWith": false,
+     "raisedWith": true,
+     "outcomes": {
+      "without": null,
+      "with": null
+     }
+    }
+   ]
+  }
+ },
+ "meta": {
+  "task": {
+   "source": "jira",
+   "contextTarget": false
+  },
+  "noTests": true,
+  "runs": {
+   "with": {
+    "sessionId": "00000000-0000-4000-8000-000000000005"
+   }
+  }
+ },
+ "score": {
+  "valid": true
+ },
+ "selection": {
+  "chosenFrom": 3
+ },
+ "expected": {
+  "schemaVersion": 1,
+  "pluginVersion": "0.1.0",
+  "runId": "quiet",
+  "flow": "compete",
+  "taskSource": "jira",
+  "candidates": 3,
+  "noTests": true,
+  "valid": true,
+  "invalidReason": null,
+  "fetch": "ok",
+  "fetchError": null,
+  "with": {
+   "completed": true,
+   "durationMs": 183949,
+   "costUsd": 1.181498,
+   "filesChanged": 3
+  },
+  "without": {
+   "completed": true,
+   "durationMs": 128402,
+   "costUsd": 1.055953,
+   "filesChanged": 3
+  },
+  "kura": {
+   "planRisks": {
+    "critical": 0,
+    "high": 0,
+    "medium": 1,
+    "low": 0
+   },
+   "requiredItems": 0,
+   "requiredFixed": 0,
+   "suggestions": 2,
+   "codeReview": {
+    "fixed": 0,
+    "alreadySafe": 0,
+    "notFixed": 0
+   }
+  },
+  "missedWithoutKura": 0
+ }
+}

@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Fake xdg-open for run-pair_test.sh: logs the call to $FAKE_BROWSER_LOG.
+echo "xdg-open $*" >> "$FAKE_BROWSER_LOG"

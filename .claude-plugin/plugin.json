@@ -1,12 +1,15 @@
 {
   "name": "clover",
   "displayName": "Clover Security - Kura",
-  "version": "0.1.117",
+  "version": "0.1.118",
   "hooks": "./claude/hooks/hooks.json",
   "description": "Protect your coding agent experience — Clover silently threat-models every plan, surfaces missing security requirements, and folds them in before code is written.",
   "author": {
     "name": "Clover Security"
   },
+  "license": "AGPL-3.0-only",
+  "icon": "./assets/clover-icon.png",
+  "privacyPolicyUrl": "https://clover.security/privacy-policy/",
   "userConfig": {
     "server_url": {
       "title": "Clover API URL",

@@ -1,0 +1,39 @@
+{
+  "agent_session_id": "aa2e61ea-024a-4649-b1d0-e735f4e4edfd",
+  "plans": [
+    {
+      "coding_plan_id": "196f439e-e667-4a8b-93e0-c166f2ff6dbd",
+      "created_at": "2026-12-09T12:56:14.806588Z",
+      "intervention_mode": "AnyTask",
+      "plan_status": "Approved",
+      "requirements": [
+        {
+          "classification": "Optional",
+          "coverage_source": "ReviewContext",
+          "explanation": "A maximum lifetime on guest passes keeps an old pass from opening the building forever.",
+          "name": "Bounded expiry enforcement",
+          "priority": "Medium",
+          "priority_reasoning": "Takes the severity of the threat it closes.",
+          "requirement": null,
+          "source_threats": [
+            { "category": "Tampering", "threat_level": "Medium", "title": "Lasting building access via guest passes that never expire in GuestPassController" }
+          ],
+          "status": "CoveredByPlan"
+        },
+        {
+          "classification": "Optional",
+          "explanation": "Checks the areas requested for a guest pass against the host's own areas, so a pass never opens more than the host can.",
+          "name": "Restrict Guest Pass Areas to Host Privileges",
+          "priority": "High",
+          "priority_reasoning": "Takes the severity of the threat it closes.",
+          "requirement": null,
+          "source_threats": [],
+          "status": "Pending"
+        }
+      ],
+      "requirements_generated": true,
+      "title": "Plan: Guest pass download endpoint"
+    }
+  ],
+  "status": "Found"
+}

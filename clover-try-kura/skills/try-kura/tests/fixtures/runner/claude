@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# Fake `claude` for run-pair_test.sh. Never talks to any backend.
+#
+#   claude plugin list --json  -> $FAKE_PLUGIN_LIST (a file), or exits 1 when FAKE_PLUGIN_LIST_FAIL=1
+#   claude auth status         -> logged in
+#   claude -p <prompt> ...     -> records argv (NUL-separated), cwd and $DISABLE_PROMPT_CACHING under $FAKE_LOG_DIR/<run> and
+#                                 appends a line to <run>/calls, emits a stream-json init event that
+#                                 lists the Kura plugin only when --settings enables one
+#                                 (FAKE_KURA=always|never overrides), sleeps $FAKE_SLEEP, writes a
+#                                 plan file into the --settings plansDirectory (which must already
+#                                 exist, as in the real CLI) and records that Write (FAKE_PLAN_EDIT=1: then an Edit
+#                                 that revises it), then edits a file and leaves it uncommitted
+#                                 (FAKE_COMMIT=1: commits everything with `git add -A`, as an agent that ignores the prompt).
+#                                 With FAKE_HOOK_SLEEP=<s> it emits a hook_started, sleeps, then its hook_response;
+#                                 FAKE_TAIL is printed last with no newline. Everything it prints to stdout is also
+#                                 appended to $FAKE_LOG_DIR/<run>/stdout, byte for byte.
+#                                 With FAKE_STUBBORN_CHILD=1 it first starts a background child that ignores SIGTERM
+#                                 and writes its pid to <run>/stubborn.pid. The init event's session_id is fake-session-<run>.
+set -u
+
+if [ "${1:-}" = "plugin" ] && [ "${2:-}" = "list" ]; then
+  [ "${FAKE_PLUGIN_LIST_FAIL:-0}" = 1 ] && { echo "error: unknown option '--json'" >&2; exit 1; }
+  cat "$FAKE_PLUGIN_LIST"
+  exit 0
+fi
+if [ "${1:-}" = "auth" ]; then
+  echo '{"loggedIn": true, "authMethod": "claude.ai"}'
+  exit 0
+fi
+interactive=false session_id=""
+if [ "${1:-}" != "-p" ]; then
+  # Interactive: `claude <prompt> --session-id <id> ...`, as a try-kura session script starts it.
+  for ((i = 1; i <= $#; i++)); do
+    [ "${!i}" = "--session-id" ] && { j=$((i + 1)); session_id="${!j}"; }
+  done
+  [ -n "$session_id" ] || { echo "fake claude: unexpected args: $*" >&2; exit 2; }
+  interactive=true
+fi
+
+settings="" mode=""
+args=("$@")
+for ((i = 0; i < ${#args[@]}; i++)); do
+  [ "${args[$i]}" = "--settings" ] && settings="${args[$((i + 1))]}"
+  [ "${args[$i]}" = "--permission-mode" ] && mode="${args[$((i + 1))]}"
+done
+
+read -r kura plans_dir < <(python3 -c '
+import json, sys
+s = json.loads(sys.argv[1] or "{}")
+on = [k for k, v in (s.get("enabledPlugins") or {}).items() if v and k.split("@")[0] in ("clover", "clover-local")]
+print(on[0].split("@")[0] if on else "-", s.get("plansDirectory") or "-")
+' "$settings")
+[ "$kura" = - ] && kura=""
+[ "$plans_dir" = - ] && plans_dir=""
+case "${FAKE_KURA:-}" in
+  always) kura="clover" ;;
+  never) kura="" ;;
+esac
+
+run="$(basename "$PWD")"
+log="$FAKE_LOG_DIR/$run"
+mkdir -p "$log"
+printf '%s\0' "$@" > "$log/argv"
+pwd > "$log/cwd"
+echo "${DISABLE_PROMPT_CACHING-unset}" > "$log/disable_prompt_caching"
+echo call >> "$log/calls"
+python3 -c 'import time; print(time.time())' > "$log/start"
+: > "$log/stdout"
+emit() { printf '%s\n' "$1"; printf '%s\n' "$1" >> "$log/stdout"; }
+if [ "$interactive" = true ]; then
+  # An interactive session writes its transcript under the config dir's projects/, and
+  # Kura (when loaded) logs the session at SessionStart.
+  config_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+  transcript="$config_dir/projects/$(printf '%s' "$PWD" | sed 's/[^A-Za-z0-9]/-/g')/$session_id.jsonl"
+  mkdir -p "$(dirname "$transcript")"
+  echo "$transcript" > "$log/transcript"
+  if [ -n "$kura" ]; then
+    mkdir -p "$config_dir/plugins/data/clover-clover-security"
+    echo "[2026-12-03 18:32:04.038] [INFO] [pid=$$] session-baseline: session=$session_id source=startup recorded" \
+      >> "$config_dir/plugins/data/clover-clover-security/.clover-hook.log"
+  fi
+  emit() {
+    python3 -c '
+import json, sys
+event, session = json.loads(sys.argv[1]), sys.argv[2]
+base = {"sessionId": session, "timestamp": "2026-12-02T10:00:00.000Z", "isSidechain": False}
+if event.get("type") == "assistant":
+    print(json.dumps(dict(base, type="assistant", message=dict(event["message"], id="m1", role="assistant"))))
+elif event.get("type") == "user":
+    print(json.dumps(dict(base, type="user", message=dict(event["message"], role="user"))))
+elif event.get("type") == "result":
+    print(json.dumps({"type": "cost-state", "sessionId": session, "totalCostUSD": event.get("total_cost_usd")}))
+' "$1" "$session_id" >> "$transcript"
+  }
+  # The user closes the terminal window: the session script dies with claude, and writes nothing.
+  [ "${FAKE_CLOSE_TERMINAL:-0}" = 1 ] && { kill -9 "$PPID"; exit 1; }
+  python3 -c '
+import json, sys
+print(json.dumps({"type": "user", "sessionId": sys.argv[2], "timestamp": "2026-12-02T10:00:00.000Z",
+                  "message": {"role": "user", "content": sys.argv[1]}, "origin": {"kind": "human"}}))
+' "$1" "$session_id" >> "$transcript"
+fi
+
+emit "$(python3 -c '
+import json, sys
+plugins = [{"name": "other-plugin", "source": "other-plugin@x"}]
+if sys.argv[1]:
+    plugins.append({"name": sys.argv[1], "source": sys.argv[1] + "@clover-security"})
+print(json.dumps({"type": "system", "subtype": "init", "session_id": "fake-session-" + sys.argv[3], "permissionMode": sys.argv[2], "plugins": plugins}))
+' "$kura" "$mode" "$run")"
+
+if [ -n "${FAKE_HOOK_SLEEP:-}" ]; then
+  emit '{"type": "system", "subtype": "hook_started", "hook_id": "fake-hook", "hook_name": "PreToolUse:Write", "hook_event": "PreToolUse"}'
+  sleep "$FAKE_HOOK_SLEEP"
+  emit '{"type": "system", "subtype": "hook_response", "hook_id": "fake-hook", "hook_name": "PreToolUse:Write", "hook_event": "PreToolUse", "stdout": "", "exit_code": 0, "outcome": "success", "note": "caf\u00e9 é"}'
+fi
+
+if [ "${FAKE_STUBBORN_CHILD:-0}" = 1 ]; then
+  (trap '' TERM; exec sleep 300) >/dev/null 2>&1 < /dev/null &
+  echo $! > "$log/stubborn.pid"
+fi
+
+sleep "${FAKE_SLEEP:-0}"
+
+if [ -n "$plans_dir" ]; then
+  if [ -d "$plans_dir" ]; then
+    printf '# Plan\n\nfake plan (%s)\n' "$run" > "$plans_dir/fake-plan.md"
+    emit "$(python3 -c '
+import json, sys
+print(json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "fake-write", "name": "Write", "input": {"file_path": sys.argv[1], "content": open(sys.argv[1]).read()}}]}}))
+' "$PWD/$plans_dir/fake-plan.md")"
+    emit '{"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "fake-write", "content": "File created"}]}}'
+    if [ "${FAKE_PLAN_EDIT:-0}" = 1 ]; then
+      # The agent revises its own plan after writing it: the file ends up with only the last version.
+      printf 'revised later (%s)\n' "$run" >> "$plans_dir/fake-plan.md"
+      emit "$(python3 -c '
+import json, sys
+print(json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "fake-edit", "name": "Edit", "input": {"file_path": sys.argv[1], "old_string": "fake plan (%s)\n" % sys.argv[2], "new_string": "fake plan (%s)\nrevised later (%s)\n" % (sys.argv[2], sys.argv[2])}}]}}))
+' "$PWD/$plans_dir/fake-plan.md" "$run")"
+      emit '{"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "fake-edit", "content": "File edited"}]}}'
+    fi
+  else
+    echo "fake claude: plansDirectory $plans_dir does not exist" >&2
+  fi
+fi
+
+echo "$run kura=${kura:-none}" > change.txt
+if [ "${FAKE_COMMIT:-0}" = 1 ]; then
+  git add -A >/dev/null && git commit -qm "fake change ($run)" >/dev/null
+fi
+python3 -c 'import time; print(time.time())' > "$log/end"
+emit '{"type":"result","subtype":"success","is_error":false,"num_turns":3,"total_cost_usd":0.01}'
+if [ -n "${FAKE_TAIL:-}" ]; then
+  printf '%s' "$FAKE_TAIL"; printf '%s' "$FAKE_TAIL" >> "$log/stdout"
+fi
+exit "${FAKE_EXIT:-0}"

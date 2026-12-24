@@ -11,12 +11,11 @@
       "displayName": "Clover Security - Kura",
       "source": {
         "source": "url",
-        "url": "https://github.com/clover-security-public/agentic-security-marketplace.git",
-        "sha": "a89e96a1e36bffd2d94f812794b2cf227d7ed685"
+        "url": "https://github.com/clover-security-public/agentic-security-marketplace.git"
       },
       "description": "Ship secure code at agent speed. Clover silently reviews every plan, surfaces missing security requirements, and folds them into the work before a single line is written — no questions, no detours.",
       "category": "security",
-      "version": "0.1.118",
+      "version": "0.1.119",
       "homepage": "https://docs.cloversec.io/product-guides/kura-securing-agentic-development/about-kura",
       "hooks": {
         "SessionStart": [

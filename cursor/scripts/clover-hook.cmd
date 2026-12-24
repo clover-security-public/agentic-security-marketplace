@@ -52,5 +52,16 @@ if /I "%~1"=="mark-session-edit" set "SUB=cursor-mark-session-edit"
 
 rem %2 carries --headless-only from an Agents-window hooks.json entry; the
 rem binary then acts only on the daemon's payload (cursor_agents_window.go).
-"%BIN%" %SUB% %2
-exit /b %ERRORLEVEL%
+rem
+rem Always exit 0: exit code 2, which is what a Go crash exits with, blocks the
+rem developer's action, and so does invalid JSON from a permission hook
+rem (preToolUse, subagentStart). The steps that never answer print nothing.
+if /I "%~1"=="snapshot-working-tree" goto silent
+if /I "%~1"=="track-plan-write" goto silent
+if /I "%~1"=="shell-executed" goto silent
+"%BIN%" %SUB% %2 || if /I "%~1"=="log-prompt" echo {"continue":true}
+exit /b 0
+
+:silent
+"%BIN%" %SUB% %2 >nul
+exit /b 0

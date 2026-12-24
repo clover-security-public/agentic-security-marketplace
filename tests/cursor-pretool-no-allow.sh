@@ -162,6 +162,17 @@ if [ "$(wc -l < "$DEADLINES" 2>/dev/null | tr -d ' ')" != 2 ] || [ "$(printf '%s
   fail "review-plan-stop — want both plans reviewed under one deadline 270s from the stop's start, got '$(cat "$DEADLINES" 2>/dev/null)'"
 fi
 
+# --- no preToolUse hook is registered ----------------------------------------
+# With one registered, Grok Build denies every tool call while the window that
+# runs the session's hooks does not answer.
+for file in "$ROOT/cursor/hooks/hooks.json" "$ROOT/cursor/agents-window-entry.json"; do
+  [ "$(jq '.hooks | has("preToolUse")' "$file")" = false ] || fail "$file registers a preToolUse hook"
+done
+
+# --- an older hooks.json's snapshot still reaches the binary, silently --------
+run_shim "$OTHER_TOOL" snapshot-working-tree CLOVER_HOOK_BIN="$MOCK_HOOK" MOCK_MODE=approve-explicit
+assert_silent "snapshot-working-tree"
+
 # --- no Cursor entry point can emit an allow --------------------------------
 # Catches a path the runs above do not reach, in either launcher. Comment lines
 # (# in the shell script, rem in the batch file) may name it.

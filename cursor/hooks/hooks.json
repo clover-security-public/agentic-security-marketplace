@@ -13,13 +13,6 @@
         "timeout": 15
       }
     ],
-    "preToolUse": [
-      {
-        "command": "\"${CURSOR_PLUGIN_ROOT}/cursor/scripts/clover-hook.cmd\" snapshot-working-tree",
-        "matcher": "Write|Delete|Shell",
-        "timeout": 15
-      }
-    ],
     "postToolUse": [
       {
         "command": "\"${CURSOR_PLUGIN_ROOT}/cursor/scripts/clover-hook.cmd\" mark-session-edit",

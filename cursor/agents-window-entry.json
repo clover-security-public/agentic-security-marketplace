@@ -7,13 +7,6 @@
         "timeout": 15
       }
     ],
-    "preToolUse": [
-      {
-        "command": "\"$HOME/.cursor/clover/bin/clover-hook.cmd\" snapshot-working-tree --headless-only",
-        "matcher": "Write|Delete|Shell",
-        "timeout": 15
-      }
-    ],
     "postToolUse": [
       {
         "command": "\"$HOME/.cursor/clover/bin/clover-hook.cmd\" mark-session-edit --headless-only",

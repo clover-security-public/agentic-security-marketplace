@@ -17,12 +17,14 @@
 #                     then submit the chat's diff for implementation review (silent)
 #   track-plan-write  afterFileEdit + subagentStart/subagentStop -> record which
 #                     chat wrote which plan (binary-only; prints nothing)
-#   snapshot-working-tree / mark-session-edit
-#                     preToolUse / postToolUse + postToolUseFailure (Write,
-#                     Delete, Shell) -> fingerprint the working tree around the
-#                     call, marking the chat's edit when it changed; the post
-#                     hook then runs the implementation review and prints its
-#                     requirements as additional_context, or nothing (binary-only)
+#   mark-session-edit postToolUse + postToolUseFailure (Write, Delete, Shell) ->
+#                     mark the chat's edit, then run the implementation review
+#                     and print its requirements as additional_context, or
+#                     nothing (binary-only)
+#   snapshot-working-tree
+#                     preToolUse, only in the hooks.json of 0.1.113-0.1.118, which
+#                     Cursor may still hold in memory -> fingerprint the working
+#                     tree, so mark-session-edit marks only a call that changed it
 #   review-plan       preToolUse (tool_name=="CreatePlan"; Cursor never emits it
 #                     for CreatePlan — kept for if/when that changes)
 #
@@ -39,7 +41,7 @@ SUB="${1:-}"
 # elsewhere the plugin's own hook already covers the event.
 HEADLESS_ONLY=""
 # --tool-hooks marks the stop entry of a hooks.json that registers the tool
-# hooks (preToolUse / postToolUse): the chat's own edit marks then decide what
+# hooks (postToolUse): the chat's own edit marks then decide what
 # its stop submits. Cursor may run an older hooks.json from memory after a
 # refresh rewrote it (cursor_plugin_hooks.go); its stop carries no marker, and
 # the binary judges the chat by its working tree instead.
@@ -158,8 +160,8 @@ mkdir -p "$CLAUDE_PLUGIN_DATA" 2>/dev/null || true
 # track-plan-write fires on every file write, so it goes straight to the binary
 # ahead of the jq check and credential scan below: recording a path needs
 # neither, and a file-write hook must print nothing.
-# The tool hooks likewise: preToolUse's output is a permission decision, and
-# silence leaves the call to the developer's own approval. (mark-session-edit
+# An older hooks.json's preToolUse likewise: its output is a permission decision,
+# and silence leaves the call to the developer's own approval. (mark-session-edit
 # reaches the backend, so it runs below, after the credential lookup.)
 case "$SUB" in
   track-plan-write | snapshot-working-tree)

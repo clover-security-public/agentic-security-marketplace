@@ -192,6 +192,46 @@ expect "the shim hands its tree and state dir on" "$(cat "$TEST_DIR/shim-env")" 
 run_entry "$HEADLESS" track-plan-write >/dev/null
 expect "track-plan-write maps to its native handler" "$(cat "$TEST_DIR/calls")" "cursor-track-plan-write --headless-only"
 
+# Whatever the binary does, the shim never blocks the action: Grok reads exit
+# code 2, and invalid JSON from a permission hook, as a block.
+cat > "$TEST_DIR/failing-hook" <<'EOF'
+#!/bin/sh
+cat >/dev/null
+eval "$FAKE_RUN"
+EOF
+chmod +x "$TEST_DIR/failing-hook"
+tree_with failing-tree "$TEST_DIR/failing-hook"
+ANSWER='{"additional_context":"x"}'
+for shell in sh bash dash; do
+  command -v "$shell" >/dev/null 2>&1 || { echo "$shell not found; skipping it"; continue; }
+  for step in log-prompt snapshot-working-tree mark-session-edit track-plan-write shell-executed review-plan-stop; do
+    for run in "exit 2" "exit 1" 'kill -KILL $$' 'kill -SEGV $$' "echo garbage" "echo garbage; exit 2" "echo '$ANSWER'"; do
+      want=""
+      [ "$step" = log-prompt ] && want='{"continue":true}'
+      case "$run:$step" in *"$ANSWER"*:log-prompt | *"$ANSWER"*:mark-session-edit | *"$ANSWER"*:review-plan-stop) want="$ANSWER" ;; esac
+      code=0
+      out="$(printf '%s' "$HEADLESS" | FAKE_RUN="$run" "$shell" "$SHIM" "$step" --headless-only 2>/dev/null)" || code=$?
+      expect "$shell, $step, binary runs '$run': exit code" "$code" 0
+      expect "$shell, $step, binary runs '$run': stdout" "$out" "$want"
+    done
+  done
+  # Grok ends a hook that times out by signalling its process group, which
+  # must take the binary with it.
+  for step in log-prompt snapshot-working-tree; do
+    rm -f "$TEST_DIR/pid"
+    set -m
+    printf '%s' "$HEADLESS" | FAKE_RUN="echo \$\$ > '$TEST_DIR/pid'; exec sleep 30" "$shell" "$SHIM" "$step" --headless-only >/dev/null 2>&1 &
+    group="$(jobs -p %%)"
+    set +m
+    for _ in $(seq 50); do [ -s "$TEST_DIR/pid" ] && break; sleep 0.1; done
+    kill -TERM "-$group"
+    wait "$!" 2>/dev/null || true
+    pid="$(cat "$TEST_DIR/pid")"
+    for _ in $(seq 20); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+    if kill -0 "$pid" 2>/dev/null; then echo "ERROR: $shell, $step: the binary outlived its killed hook" >&2; kill -KILL "$pid"; exit 1; fi
+  done
+done
+
 # With the real binary: an editor payload is gated, the daemon's is handled.
 tree_with real-tree "$TEST_DIR/real-hook"
 LOG="$STATE_DIR/.clover-hook.log"
@@ -226,10 +266,18 @@ expect "Grok: setup prints nothing" "$(setup_in "$GROK")" ""
 expect "Grok: the original is backed up" "$(cmp -s "$TEST_DIR/original-hooks.json" "$GROK/.cursor/hooks.json.clover-backup" && echo same)" same
 expect "Grok: the file keeps its mode" "$(stat -c '%a' "$GROK/.cursor/hooks.json" 2>/dev/null || stat -f '%Lp' "$GROK/.cursor/hooks.json")" 644
 grep -q '"./mine.sh"' "$GROK/.cursor/hooks.json" || { echo "ERROR: the user's own hook was dropped" >&2; exit 1; }
-expect "Grok: every step is registered" "$(grep -c -- '--headless-only' "$GROK/.cursor/hooks.json")" 9
+expect "Grok: every step is registered" "$(grep -c -- '--headless-only' "$GROK/.cursor/hooks.json")" 8
 cp "$GROK/.cursor/hooks.json" "$TEST_DIR/merged-hooks.json"
 setup_in "$GROK" >/dev/null
 expect "Grok: a second setup changes nothing" "$(cmp -s "$TEST_DIR/merged-hooks.json" "$GROK/.cursor/hooks.json" && echo same)" same
+# The preToolUse entry 0.1.116-0.1.118 wrote goes; the user's own one stays.
+cp "$GROK/.cursor/hooks.json" "$TEST_DIR/merged-hooks.json"
+jq --arg c "\"$GROK/.cursor/clover/bin/clover-hook.cmd\" snapshot-working-tree --headless-only" \
+  '.hooks.preToolUse = [{command: "./guard.sh"}, {command: $c, matcher: "Write|Delete|Shell", timeout: 15}]' \
+  "$TEST_DIR/merged-hooks.json" > "$GROK/.cursor/hooks.json"
+setup_in "$GROK" >/dev/null
+expect "Grok: setup removes only Clover's old preToolUse entry" "$(jq -c '.hooks.preToolUse' "$GROK/.cursor/hooks.json")" '[{"command":"./guard.sh"}]'
+expect "Grok: the other steps are unchanged" "$(jq -S 'del(.hooks.preToolUse)' "$GROK/.cursor/hooks.json" | cmp -s - <(jq -S . "$TEST_DIR/merged-hooks.json") && echo same)" same
 PROMPT_CMD="$(sed -n 's/.*"command": "\(.*log-prompt --headless-only\)".*/\1/p' "$GROK/.cursor/hooks.json" | sed 's/\\"/"/g')"
 expect "Grok: the merged entry runs through the shim" "$(printf '%s' "$EDITOR" |
   env -u CURSOR_PLUGIN_ROOT -u CLAUDE_PLUGIN_DATA -u CLOVER_STATE_DIR HOME="$GROK" CLOVER_SELF_UPDATE=0 sh -c "$PROMPT_CMD")" '{"continue":true}'

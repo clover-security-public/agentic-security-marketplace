@@ -10,12 +10,31 @@ if ! git -C "$ROOT" check-attr eol -- claude/scripts/setup.sh | grep -q 'eol: lf
   exit 1
 fi
 
+# cmd.exe misparses LF-only batch files, so the .cmd files are stored with CRLF
+# and git never converts them. Claude's plugin directory refuses a rule that
+# does convert, such as "*.cmd text eol=crlf": the installed file could then
+# differ from the one it validated.
+for cmd_file in cursor/scripts/clover-hook.cmd copilot/scripts/clover-hook.cmd devin/scripts/clover-hook.cmd; do
+  if ! git -C "$ROOT" check-attr text -- "$cmd_file" | grep -q 'text: unset'; then
+    echo "ERROR: $cmd_file is not marked -text, so git may convert its line endings" >&2
+    exit 1
+  fi
+  if grep -qv $'\r$' "$ROOT/$cmd_file"; then
+    echo "ERROR: $cmd_file has a line without a CRLF ending" >&2
+    exit 1
+  fi
+done
+if grep -vE '^[[:space:]]*(#|$)' "$ROOT/.gitattributes" | grep -E '(^|[[:space:]])(text|eol|crlf)([[:space:]=]|$)' | grep -vqE '[[:space:]]eol=lf([[:space:]]|$)'; then
+  echo "ERROR: .gitattributes has a line-ending rule without eol=lf, which Claude's plugin directory refuses" >&2
+  exit 1
+fi
+
 # GNU sha256sum (Git Bash's included) prefixes the hash with "\" when the file
 # name holds a backslash, and Claude Code exports CLAUDE_PLUGIN_ROOT as a
 # native C:\... path, so hashing a file argument fails every checksum on
 # Windows. Installers must hash from stdin.
 if grep -nE '(sha256sum|shasum -a 256) +"\$' "$ROOT"/claude/scripts/*.sh "$ROOT"/codex/scripts/*.sh \
-    "$ROOT"/devin/scripts/*.sh "$ROOT"/kiro/scripts/*.sh "$ROOT"/cursor/scripts/*.sh "$ROOT"/copilot/scripts/*.sh; then
+    "$ROOT"/devin/scripts/*.sh "$ROOT"/kiro/scripts/*.sh "$ROOT"/cursor/scripts/*.sh "$ROOT"/copilot/scripts/*.sh "$ROOT"/droid/scripts/*.sh; then
   echo "ERROR: hash files from stdin (sha256sum < \"\$file\"): a backslash path breaks the checksum on Windows" >&2
   exit 1
 fi
@@ -137,10 +156,6 @@ if [ "$(jq -r '[.PostToolUse[] | select(any(.hooks[]; .command | endswith("\" re
   echo "ERROR: Devin exec PostToolUse gate is missing or does not dispatch review-exec" >&2
   exit 1
 fi
-if ! git -C "$ROOT" check-attr eol -- devin/scripts/clover-hook.cmd | grep -q 'eol: crlf'; then
-  echo "ERROR: devin clover-hook.cmd is not pinned to CRLF line endings" >&2
-  exit 1
-fi
 if [ ! -x "$ROOT/devin/scripts/clover-hook.cmd" ]; then
   echo "ERROR: devin clover-hook.cmd is not executable (POSIX runs it directly)" >&2
   exit 1
@@ -205,10 +220,6 @@ for sub in cursor-setup cursor-log-prompt cursor-review-plan-stop; do
     exit 1
   fi
 done
-if ! git -C "$ROOT" check-attr eol -- cursor/scripts/clover-hook.cmd | grep -q 'eol: crlf'; then
-  echo "ERROR: clover-hook.cmd is not pinned to CRLF line endings" >&2
-  exit 1
-fi
 if [ ! -x "$ROOT/cursor/scripts/clover-hook.cmd" ]; then
   echo "ERROR: clover-hook.cmd is not executable (POSIX runs it directly)" >&2
   exit 1

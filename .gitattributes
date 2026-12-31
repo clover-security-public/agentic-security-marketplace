@@ -3,7 +3,8 @@
 
 # clover-hook.cmd is the single Cursor hooks.json entry point: a cmd/sh
 # polyglot whose first line is a label to cmd.exe and an exec into the existing
-# shell scripts for POSIX. cmd.exe misparses LF-only batch files, so it must be
-# checked out with CRLF; the shell tolerates that because line 1 ends in a
-# comment that swallows the CR.
-*.cmd text eol=crlf
+# shell scripts for POSIX. cmd.exe misparses LF-only batch files, so it is
+# stored with CRLF; the shell tolerates that because line 1 ends in a comment
+# that swallows the CR. -text keeps git from converting it: Claude's plugin
+# directory refuses a rule that does (text eol=crlf).
+*.cmd -text

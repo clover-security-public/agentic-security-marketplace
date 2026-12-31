@@ -11,12 +11,11 @@
       "displayName": "Clover Security - Kura",
       "source": {
         "source": "url",
-        "url": "https://github.com/clover-security-public/agentic-security-marketplace.git",
-        "sha": "ae7eeed4aa051d23333e8cbf8b610589f8f90c40"
+        "url": "https://github.com/clover-security-public/agentic-security-marketplace.git"
       },
       "description": "Ship secure code at agent speed. Clover silently reviews every plan, surfaces missing security requirements, and folds them into the work before a single line is written — no questions, no detours.",
       "category": "security",
-      "version": "0.1.120",
+      "version": "0.1.121",
       "homepage": "https://docs.cloversec.io/product-guides/kura-securing-agentic-development/about-kura",
       "hooks": {
         "SessionStart": [
@@ -101,6 +100,18 @@
                 "command": "bash \"${CLAUDE_PLUGIN_ROOT}/claude/scripts/run-hook.sh\" mark-session-edit",
                 "shell": "bash",
                 "timeout": 15
+              }
+            ]
+          },
+          {
+            "matcher": "mcp__.*__(createJiraIssue|jira_create_issue|create_issue)",
+            "hooks": [
+              {
+                "type": "command",
+                "command": "bash \"${CLAUDE_PLUGIN_ROOT}/claude/scripts/run-hook.sh\" review-ticket",
+                "shell": "bash",
+                "async": true,
+                "timeout": 30
               }
             ]
           }

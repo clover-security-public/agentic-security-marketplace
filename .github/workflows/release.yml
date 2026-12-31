@@ -184,6 +184,25 @@ jobs:
               jq --arg v "$v" '(.plugins[] | select(.name == "clover" or .name == "clover-local") | .version) = $v' .plugin/marketplace.json > tmp.json && mv tmp.json .plugin/marketplace.json
               git add .plugin/plugin.json .plugin/marketplace.json
             fi
+            # The plugin GitHub's Copilot list points at: the list pins this
+            # release's tag, and its own checks compare the version there.
+            if [ -f copilot-plugin/plugin.json ]; then
+              jq --arg v "$v" '.version = $v'          copilot-plugin/plugin.json      > tmp.json && mv tmp.json copilot-plugin/plugin.json
+              jq --arg v "$v" '.version = $v'          copilot-plugin/.claude-plugin/plugin.json > tmp.json && mv tmp.json copilot-plugin/.claude-plugin/plugin.json
+              git add copilot-plugin/plugin.json copilot-plugin/.claude-plugin/plugin.json
+            fi
+            # The plugin Claude's directory points at, which takes a new version by
+            # its number.
+            if [ -f claude-plugin/.claude-plugin/plugin.json ]; then
+              jq --arg v "$v" '.version = $v'          claude-plugin/.claude-plugin/plugin.json > tmp.json && mv tmp.json claude-plugin/.claude-plugin/plugin.json
+              git add claude-plugin/.claude-plugin/plugin.json
+            fi
+            # Droid's pair: it reads these ahead of .claude-plugin/.
+            if [ -f .factory-plugin/plugin.json ]; then
+              jq --arg v "$v" '.version = $v'          .factory-plugin/plugin.json     > tmp.json && mv tmp.json .factory-plugin/plugin.json
+              jq --arg v "$v" '(.plugins[] | select(.name == "clover" or .name == "clover-local") | .version) = $v' .factory-plugin/marketplace.json > tmp.json && mv tmp.json .factory-plugin/marketplace.json
+              git add .factory-plugin/plugin.json .factory-plugin/marketplace.json
+            fi
             # The Kiro power's manifest: the version Kiro shows for the
             # installed power. carry-forward-versions.sh stamps it on every
             # delivery, so it must move with every clover release: one left

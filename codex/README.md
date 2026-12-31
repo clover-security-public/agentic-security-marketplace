@@ -11,9 +11,9 @@ curl -fsSL https://raw.githubusercontent.com/clover-security-public/agentic-secu
 The installer adds the public marketplace and plugin, verifies the downloaded
 binary checksum, stores credentials with mode `0600`, and writes an explicit
 installation-verification event to Clover. Codex requires one final trust step
-for an ordinary marketplace plugin: start Codex and, when it reports that nine
+for an ordinary marketplace plugin: start Codex and, when it reports that eleven
 hooks are new or changed, choose **Trust all and continue**. If the prompt does
-not appear, run `/hooks` and confirm all nine Clover hooks are active. A changed
+not appear, run `/hooks` and confirm all eleven Clover hooks are active. A changed
 hook definition is reviewed again because trust is bound to the definition
 hash.
 

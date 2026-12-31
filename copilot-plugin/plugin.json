@@ -1,0 +1,22 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "clover",
+  "version": "0.1.121",
+  "description": "Kura equips coding agents with precise security context so they can securely plan, implement, and test every change",
+  "author": {
+    "name": "Clover Security",
+    "url": "https://clover.security"
+  },
+  "homepage": "https://docs.cloversec.io/product-guides/kura-securing-agentic-development/about-kura",
+  "repository": "https://github.com/clover-security-public/agentic-security-marketplace",
+  "license": "AGPL-3.0-only",
+  "keywords": [
+    "security",
+    "appsec",
+    "threat-modeling",
+    "secure-coding",
+    "security-review",
+    "devsecops",
+    "hooks"
+  ]
+}

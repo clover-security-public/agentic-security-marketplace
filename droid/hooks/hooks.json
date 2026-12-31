@@ -1,0 +1,91 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${DROID_PLUGIN_ROOT}/droid/scripts/run-hook.sh\" setup",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "bash \"${DROID_PLUGIN_ROOT}/droid/scripts/run-hook.sh\" session-baseline",
+            "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "bash \"${DROID_PLUGIN_ROOT}/droid/scripts/run-hook.sh\" check-update",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${DROID_PLUGIN_ROOT}/droid/scripts/run-hook.sh\" log-prompt",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "ExitSpecMode",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${DROID_PLUGIN_ROOT}/droid/scripts/run-hook.sh\" review-plan",
+            "timeout": 300
+          }
+        ]
+      },
+      {
+        "matcher": "Create|Edit|ApplyPatch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${DROID_PLUGIN_ROOT}/droid/scripts/run-hook.sh\" should-review-plan",
+            "timeout": 300
+          }
+        ]
+      },
+      {
+        "matcher": "Execute",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${DROID_PLUGIN_ROOT}/droid/scripts/run-hook.sh\" snapshot-working-tree",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^(Create|Edit|ApplyPatch|Execute|.*create_(pull|merge)_request)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${DROID_PLUGIN_ROOT}/droid/scripts/run-hook.sh\" mark-session-edit",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${DROID_PLUGIN_ROOT}/droid/scripts/run-hook.sh\" stop-implementation-review",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}

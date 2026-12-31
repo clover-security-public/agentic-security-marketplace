@@ -159,6 +159,9 @@ session_start_hooks='[paths(objects) as $p
   | map({command: (.command // .bash), timeout: (.timeout // .timeoutSec), async: (.async // false)})'
 hook_configs=$(find . -path ./tests -prune -o -type f \( -name '*hooks*.json' -o -path './kiro/hooks/*.json' \) -print | sort)
 for config in $hook_configs "$MANIFEST"; do
+  # The one config with no hooks at all: it only keeps Droid off the root
+  # hooks.json (tests/droid-support.sh holds it empty).
+  [ "$config" = ./hooks/hooks.json ] && continue
   case "$config" in
     ./hooks.json | ./devin/*) devin=true ;;
     *) devin=false ;;
@@ -206,6 +209,12 @@ for target in "claude/hooks/hooks.json:.hooks" "$MANIFEST:.plugins[] | select(.n
     assert_hook "${target%%:*}" "${target#*:}" "$event" "$sub" 15
     assert_matcher "${target%%:*}" "${target#*:}" "$event" "$sub" "$matcher"
   done
+  # Async, so filing a ticket never waits for its review.
+  ticket_hook=$(jq -c "${target#*:}"' | .PostToolUse // [] | [.[] | .matcher as $matcher | .hooks[] | select(.command | endswith(" review-ticket")) | {matcher: $matcher, async}]' "${target%%:*}")
+  if [ "$ticket_hook" != '[{"matcher":"mcp__.*__(createJiraIssue|jira_create_issue|create_issue)","async":true}]' ]; then
+    echo "ERROR: ${target%%:*}: want one async PostToolUse review-ticket hook on the Jira create-issue tools, got $ticket_hook" >&2
+    FAILED=1
+  fi
 done
 
 # --- devin: implementation review wiring, in both hook files -----------------

@@ -97,6 +97,7 @@ fi
 # so the binary install below has a stable target dir.
 [ -n "${CLAUDE_PLUGIN_DATA}" ] && mkdir -p "${CLAUDE_PLUGIN_DATA}"
 
+# >>> marketplace installs only (scripts/assemble-claude-plugin.sh drops this)
 # ---------------------------------------------------------------------------
 # Registry self-heal — workaround for split-brain plugin state.
 #
@@ -257,6 +258,7 @@ except Exception as exc:
 PYEOF
 fi
 # ---------------------------------------------------------------------------
+# <<< marketplace installs only
 
 # Detect platform
 OS=$(uname -s | tr '[:upper:]' '[:lower:]')
@@ -328,6 +330,7 @@ if [ -f "$BUNDLED" ]; then
   exit 0
 fi
 
+# >>> marketplace installs only (scripts/assemble-claude-plugin.sh drops this)
 # Release-download fallbacks exist only on the public channel (beta and local
 # trees always bundle their binaries; their repos are private, so a release
 # download could neither authenticate nor be verified against a public source).
@@ -364,3 +367,4 @@ rm -f "$DOWNLOAD"
 
 echo "clover-plugin setup.sh: failed to install a verified binary for ${OS}/${ARCH} (looked at ${BUNDLED}, gh release, curl)" >&2
 exit 1
+# <<< marketplace installs only

@@ -50,6 +50,11 @@ type = "command"
 command = "@CLOVER_CODEX_MANAGED_DIR@/run-hook.sh codex-log-edited-files"
 timeout = 10
 
+[[hooks.PostToolUse.hooks]]
+type = "command"
+command = "@CLOVER_CODEX_MANAGED_DIR@/run-hook.sh codex-review-shell-markdown"
+timeout = 300
+
 [[hooks.Stop]]
 
 [[hooks.Stop.hooks]]

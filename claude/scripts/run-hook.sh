@@ -69,9 +69,15 @@ plugin_is_newer() {
   [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]
 }
 if [ ! -x "$BINARY" ] || plugin_is_newer "$PLUGIN_VERSION" "$(cat "$VERSION_FILE" 2>/dev/null)"; then
-    bash "${CLAUDE_PLUGIN_ROOT}/claude/scripts/setup.sh" </dev/null >&2
+    CLOVER_SETUP_FOR="${1:-}" bash "${CLAUDE_PLUGIN_ROOT}/claude/scripts/setup.sh" </dev/null >&2
+fi
+# claude-plugin/ downloads its program in the background. Until it is there, no hook
+# has anything to do.
+if [ ! -x "$BINARY" ] && [ -f "${CLAUDE_PLUGIN_ROOT}/programs/checksums.sha256" ]; then
+    exit 0
 fi
 
+# >>> marketplace installs only (scripts/assemble-claude-plugin.sh drops this)
 # Registry self-heal trigger. For users stuck in split-brain state
 # (installed_plugins.json missing the clover entry), the SessionStart
 # hook never fires for the plugin, so setup.sh never runs, so the
@@ -86,6 +92,7 @@ REGISTRY="${HOME}/.claude/plugins/installed_plugins.json"
 if [ ! -f "$REGISTRY" ] || ! grep -q "\"${HOOK_PLUGIN_NAME}@${HOOK_MARKETPLACE_NAME}\"" "$REGISTRY" 2>/dev/null; then
     bash "${CLAUDE_PLUGIN_ROOT}/claude/scripts/setup.sh" </dev/null >/dev/null 2>&1 || true
 fi
+# <<< marketplace installs only
 
 . "${CLAUDE_PLUGIN_DATA}/env.sh" 2>/dev/null
 exec "$BINARY" "$@" <<<"$HOOK_INPUT"

@@ -84,6 +84,18 @@
             "timeout": 15
           }
         ]
+      },
+      {
+        "matcher": "mcp__.*__(createJiraIssue|jira_create_issue|create_issue)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/claude/scripts/run-hook.sh\" review-ticket",
+            "shell": "bash",
+            "async": true,
+            "timeout": 30
+          }
+        ]
       }
     ],
     "PostToolUseFailure": [

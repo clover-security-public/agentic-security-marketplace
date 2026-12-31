@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "type": "command",
+        "bash": "bash \"${COPILOT_PLUGIN_ROOT}/copilot/scripts/run-hook.sh\" setup",
+        "powershell": "& \"$env:COPILOT_PLUGIN_ROOT\\copilot\\scripts\\clover-hook.cmd\" setup; exit 0",
+        "timeoutSec": 10
+      }
+    ],
+    "userPromptSubmitted": [
+      {
+        "type": "command",
+        "bash": "bash \"${COPILOT_PLUGIN_ROOT}/copilot/scripts/run-hook.sh\" log-prompt",
+        "powershell": "& \"$env:COPILOT_PLUGIN_ROOT\\copilot\\scripts\\clover-hook.cmd\" log-prompt; exit 0",
+        "timeoutSec": 20
+      }
+    ],
+    "postToolUse": [
+      {
+        "type": "command",
+        "matcher": "^(bash|powershell|.*create_(pull|merge)_request)$",
+        "bash": "bash \"${COPILOT_PLUGIN_ROOT}/copilot/scripts/run-hook.sh\" tool-used",
+        "powershell": "& \"$env:COPILOT_PLUGIN_ROOT\\copilot\\scripts\\clover-hook.cmd\" tool-used; exit 0",
+        "timeoutSec": 10
+      }
+    ],
+    "preToolUse": [
+      {
+        "type": "command",
+        "matcher": "^exit_plan_mode$",
+        "bash": "bash \"${COPILOT_PLUGIN_ROOT}/copilot/scripts/run-hook.sh\" review-plan",
+        "powershell": "& \"$env:COPILOT_PLUGIN_ROOT\\copilot\\scripts\\clover-hook.cmd\" review-plan; exit 0",
+        "timeoutSec": 300
+      },
+      {
+        "type": "command",
+        "matcher": "^(create|edit|apply_patch)$",
+        "bash": "bash \"${COPILOT_PLUGIN_ROOT}/copilot/scripts/run-hook.sh\" should-review-plan",
+        "powershell": "& \"$env:COPILOT_PLUGIN_ROOT\\copilot\\scripts\\clover-hook.cmd\" should-review-plan; exit 0",
+        "timeoutSec": 300
+      }
+    ]
+  }
+}

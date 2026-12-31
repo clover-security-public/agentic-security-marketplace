@@ -222,6 +222,18 @@ copilot_hook() {
 }
 timed "log-prompt" copilot_hook
 
+echo "droid:"
+DROID_DATA="$(deployed_data droid)"
+mkdir -p "$TEST_DIR/droid-root/.claude-plugin"
+printf '{"name":"clover","version":"1.0.0"}\n' > "$TEST_DIR/droid-root/.claude-plugin/plugin.json"
+echo "1.0.0" > "$DROID_DATA/bin/.version"
+droid_hook() {
+  printf '{"session_id":"s1","cwd":"%s","hook_event_name":"UserPromptSubmit","prompt":"add a login endpoint"}' "$WORKSPACE" |
+    clean_env "${CREDS[@]}" DROID_PLUGIN_ROOT="$TEST_DIR/droid-root" DROID_PLUGIN_DATA="$DROID_DATA" \
+      bash "$ROOT/droid/scripts/run-hook.sh" log-prompt
+}
+timed "log-prompt" droid_hook
+
 echo "devin:"
 DEVIN_DATA="$(deployed_data devin)"
 mkdir -p "$DEVIN_DATA/.claude-plugin"
@@ -291,6 +303,12 @@ copilot_push() {
       bash "$ROOT/copilot/scripts/run-hook.sh" tool-used
 }
 publish_timed "copilot tool-used" copilot_push
+droid_push() {
+  printf '{"session_id":"push-droid","cwd":"%s","hook_event_name":"PostToolUse","tool_name":"Execute","tool_input":{"command":"%s"}}' "$TEST_DIR" "$PUSH" |
+    clean_env "${CREDS[@]}" DROID_PLUGIN_ROOT="$TEST_DIR/droid-root" DROID_PLUGIN_DATA="$DROID_DATA" \
+      bash "$ROOT/droid/scripts/run-hook.sh" mark-session-edit
+}
+publish_timed "droid mark-session-edit" droid_push
 devin_push() {
   printf '{"session_id":"push-devin","cwd":"%s","hook_event_name":"PostToolUse","tool_name":"exec","tool_use_id":"t1","tool_input":{"command":"%s"}}' "$TEST_DIR" "$PUSH" |
     clean_env "${CREDS[@]}" CLOVER_DEVIN_DATA="$DEVIN_DATA" bash "$ROOT/devin/scripts/run-hook.sh" mark-session-edit
@@ -310,8 +328,8 @@ publish_timed "cursor shell-executed" cursor_hook shell-executed \
 sleep 6
 hook_logs() { "$REAL_FIND" "$TEST_DIR" -name .clover-hook.log -not -path '*/worktrees/*' -exec cat {} + 2>/dev/null; }
 abandoned=$(hook_logs | grep -c "log-git-state: action=abandon reason=time_limit" || true)
-if [ "$abandoned" -lt 6 ]; then
-  echo "FAIL: $abandoned of 6 detached branch reports gave up at their time limit" >&2
+if [ "$abandoned" -lt 7 ]; then
+  echo "FAIL: $abandoned of 7 detached branch reports gave up at their time limit" >&2
   hook_logs | grep "log-git-state" | sed 's/^/    /' >&2 || true
   FAILED=1
 else
@@ -319,7 +337,7 @@ else
 fi
 
 # --- Prompt audits: answered at once, the audit posted detached -----------------
-# Cursor, Copilot, Devin and Kiro wait for their prompt hook (Claude Code and
+# Cursor, Copilot, Droid, Devin and Kiro wait for their prompt hook (Claude Code and
 # Codex run theirs async). With /Hooks/LogPrompt unanswered, each hook only
 # starts a detached send, so it must return well inside PUBLISH_BUDGET_MS; the
 # send gives up at its request timeout and removes its file.
@@ -328,6 +346,7 @@ echo "prompt audits (backend unanswered):"
 publish_timed "cursor log-prompt" cursor_hook log-prompt \
   '{"conversation_id":"prompt-cursor","generation_id":"g3","prompt":"add a login endpoint","workspace_roots":["'"$WORKSPACE"'"]}'
 publish_timed "copilot log-prompt" copilot_hook
+publish_timed "droid log-prompt" droid_hook
 publish_timed "devin log-prompt" devin_hook
 publish_timed "kiro-log-prompt" kiro_hook
 prompt_sends() { "$REAL_FIND" "$TEST_DIR" -name 'clover-prompt-send-*.sending' -not -path '*/worktrees/*' 2>/dev/null; }

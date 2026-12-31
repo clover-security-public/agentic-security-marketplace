@@ -36,7 +36,13 @@ assert pre_tool_use[1]["hooks"][0]["command"].endswith("codex-snapshot-working-t
 assert "async" not in pre_tool_use[1]["hooks"][0] and pre_tool_use[1]["hooks"][0]["timeout"] == 15, pre_tool_use
 post_tool_use = hooks["PostToolUse"]
 assert [group["matcher"] for group in post_tool_use] == ["apply_patch", "Bash"], post_tool_use
-assert all(len(group["hooks"]) == 1 and group["hooks"][0]["command"].endswith("codex-log-edited-files") for group in post_tool_use), post_tool_use
+assert all(group["hooks"][0]["command"].endswith("codex-log-edited-files") for group in post_tool_use), post_tool_use
+assert [len(group["hooks"]) for group in post_tool_use] == [1, 2], post_tool_use
+# A shell command's Markdown review waits for its verdict, so it runs sync with
+# the review timeout.
+shell_markdown = post_tool_use[1]["hooks"][1]
+assert shell_markdown["command"].endswith("codex-review-shell-markdown"), post_tool_use
+assert "async" not in shell_markdown and shell_markdown["timeout"] == 300, post_tool_use
 # PostToolUse injects finished implementation reviews, so it runs sync; the
 # Bash entry fires for every shell command and never polls, so it is shorter.
 assert "async" not in post_tool_use[0]["hooks"][0] and post_tool_use[0]["hooks"][0]["timeout"] == 20, post_tool_use

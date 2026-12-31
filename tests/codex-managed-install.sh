@@ -244,7 +244,7 @@ events = ("SessionStart", "PreToolUse", "PostToolUse", "Stop", "UserPromptSubmit
 commands = [hook["command"] for event in events for group in config["hooks"].get(event, []) for hook in group.get("hooks", [])]
 clover = sorted(command.split()[-1] for command in commands if command.startswith(managed_dir + "/run-hook.sh "))
 assert clover == sorted(["codex-session-start", "codex-should-review-plan", "codex-snapshot-working-tree",
-    "codex-log-edited-files", "codex-log-edited-files", "codex-review-plan", "codex-stop-implementation-review",
+    "codex-log-edited-files", "codex-log-edited-files", "codex-review-shell-markdown", "codex-review-plan", "codex-stop-implementation-review",
     "codex-inject-implementation-requirements", "codex-log-prompt"]), clover
 if mode == "full":
     assert set(config) == {"features", "hooks"}, config.keys()
@@ -258,6 +258,8 @@ if mode == "full":
     assert "async" not in post and post["timeout"] == 20, post
     shell_post = config["hooks"]["PostToolUse"][1]["hooks"][0]
     assert "async" not in shell_post and shell_post["timeout"] == 10, shell_post
+    shell_markdown = config["hooks"]["PostToolUse"][1]["hooks"][1]
+    assert shell_markdown["command"].endswith("codex-review-shell-markdown") and "async" not in shell_markdown and shell_markdown["timeout"] == 300, shell_markdown
     assert "async" not in config["hooks"]["SessionStart"][0]["hooks"][0]
     stop = config["hooks"]["Stop"][0]["hooks"]
     assert [hook["command"] for hook in stop] == [managed_dir + "/run-hook.sh codex-review-plan", managed_dir + "/run-hook.sh codex-stop-implementation-review"], stop

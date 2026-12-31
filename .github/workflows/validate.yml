@@ -13,7 +13,9 @@ jobs:
       - name: Validate plugin manifests
         run: |
           for manifest in .claude-plugin/plugin.json .cursor-plugin/plugin.json \
-                          .codex-plugin/plugin.json .plugin/plugin.json kiro/plugin.json \
+                          .codex-plugin/plugin.json .plugin/plugin.json .factory-plugin/plugin.json kiro/plugin.json \
+                          copilot-plugin/plugin.json copilot-plugin/.claude-plugin/plugin.json \
+                          claude-plugin/.claude-plugin/plugin.json \
                           clover-for-security-teams/.claude-plugin/plugin.json \
                           clover-for-security-teams/.cursor-plugin/plugin.json \
                           clover-for-security-teams/.codex-plugin/plugin.json \
@@ -33,7 +35,7 @@ jobs:
 
       - name: Validate marketplace manifests
         run: |
-          for manifest in .claude-plugin/marketplace.json .cursor-plugin/marketplace.json .plugin/marketplace.json; do
+          for manifest in .claude-plugin/marketplace.json .cursor-plugin/marketplace.json .plugin/marketplace.json .factory-plugin/marketplace.json; do
             echo "Checking $manifest..."
             jq empty "$manifest"
             echo "Valid"
@@ -48,15 +50,22 @@ jobs:
           CODEX_PLUGIN=$(jq -r '.version' .codex-plugin/plugin.json)
           COPILOT_PLUGIN=$(jq -r '.version' .plugin/plugin.json)
           COPILOT_MARKET=$(jq -r '.plugins[0].version' .plugin/marketplace.json)
+          COPILOT_LISTED=$(jq -r '.version' copilot-plugin/plugin.json)
+          COPILOT_LISTED_LAUNCHER=$(jq -r '.version' copilot-plugin/.claude-plugin/plugin.json)
+          CLAUDE_LISTED=$(jq -r '.version' claude-plugin/.claude-plugin/plugin.json)
+          DROID_PLUGIN=$(jq -r '.version' .factory-plugin/plugin.json)
+          DROID_MARKET=$(jq -r '.plugins[0].version' .factory-plugin/marketplace.json)
           KIRO_PLUGIN=$(jq -r '.version' kiro/plugin.json)
-          echo "claude/plugin=$CLAUDE_PLUGIN claude/marketplace=$CLAUDE_MARKET cursor/plugin=$CURSOR_PLUGIN cursor/marketplace=$CURSOR_MARKET codex/plugin=$CODEX_PLUGIN copilot/plugin=$COPILOT_PLUGIN copilot/marketplace=$COPILOT_MARKET kiro/plugin=$KIRO_PLUGIN"
+          echo "claude/plugin=$CLAUDE_PLUGIN claude/marketplace=$CLAUDE_MARKET cursor/plugin=$CURSOR_PLUGIN cursor/marketplace=$CURSOR_MARKET codex/plugin=$CODEX_PLUGIN copilot/plugin=$COPILOT_PLUGIN copilot/marketplace=$COPILOT_MARKET copilot-plugin=$COPILOT_LISTED copilot-plugin/launcher=$COPILOT_LISTED_LAUNCHER claude-plugin=$CLAUDE_LISTED droid/plugin=$DROID_PLUGIN droid/marketplace=$DROID_MARKET kiro/plugin=$KIRO_PLUGIN"
           if [ "$CLAUDE_PLUGIN" = "$CLAUDE_MARKET" ] && [ "$CLAUDE_PLUGIN" = "$CURSOR_PLUGIN" ] && [ "$CLAUDE_PLUGIN" = "$CURSOR_MARKET" ] && [ "$CLAUDE_PLUGIN" = "$CODEX_PLUGIN" ] \
-             && [ "$CLAUDE_PLUGIN" = "$COPILOT_PLUGIN" ] && [ "$CLAUDE_PLUGIN" = "$COPILOT_MARKET" ] && [ "$CLAUDE_PLUGIN" = "$KIRO_PLUGIN" ]; then
+             && [ "$CLAUDE_PLUGIN" = "$COPILOT_PLUGIN" ] && [ "$CLAUDE_PLUGIN" = "$COPILOT_MARKET" ] \
+             && [ "$CLAUDE_PLUGIN" = "$COPILOT_LISTED" ] && [ "$CLAUDE_PLUGIN" = "$COPILOT_LISTED_LAUNCHER" ] && [ "$CLAUDE_PLUGIN" = "$CLAUDE_LISTED" ] \
+             && [ "$CLAUDE_PLUGIN" = "$DROID_PLUGIN" ] && [ "$CLAUDE_PLUGIN" = "$DROID_MARKET" ] && [ "$CLAUDE_PLUGIN" = "$KIRO_PLUGIN" ]; then
             echo "Versions in sync: $CLAUDE_PLUGIN"
           else
             # .devin-plugin/plugin.json is deliberately absent: its version is
             # display-only and unstamped (see devin/README.md).
-            echo "ERROR: plugin/marketplace versions are out of sync — all eight manifests must match" >&2
+            echo "ERROR: plugin/marketplace versions are out of sync — every manifest must match" >&2
             exit 1
           fi
 
@@ -261,7 +270,7 @@ jobs:
 
       - name: Validate hooks manifests
         run: |
-          for manifest in claude/hooks/hooks.json cursor/hooks/hooks.json codex/hooks/hooks.json copilot/hooks/hooks.json clover-for-security-teams/hooks/hooks.json clover-for-developers/hooks/hooks.json clover-for-security-teams/hooks/codex-hooks.json clover-for-developers/hooks/codex-hooks.json; do
+          for manifest in claude/hooks/hooks.json cursor/hooks/hooks.json codex/hooks/hooks.json copilot/hooks/hooks.json droid/hooks/hooks.json hooks/hooks.json clover-for-security-teams/hooks/hooks.json clover-for-developers/hooks/hooks.json clover-for-security-teams/hooks/codex-hooks.json clover-for-developers/hooks/codex-hooks.json; do
             echo "Checking $manifest..."
             jq empty "$manifest"
             echo "Valid"
@@ -272,7 +281,7 @@ jobs:
           # clover-hook.cmd needs the exec bit too, unusually for a .cmd: it is
           # the Cursor hooks.json entry point on every platform, and POSIX shells
           # execute it directly before its line-1 dispatch reaches the .sh scripts.
-          for f in claude/scripts/*.sh cursor/scripts/*.sh cursor/scripts/clover-hook.cmd codex/scripts/*.sh codex/managed/*.sh copilot/scripts/*.sh clover-for-security-teams/scripts/*.sh clover-for-developers/scripts/*.sh tests/*.sh; do
+          for f in claude/scripts/*.sh cursor/scripts/*.sh cursor/scripts/clover-hook.cmd codex/scripts/*.sh codex/managed/*.sh copilot/scripts/*.sh droid/scripts/*.sh clover-for-security-teams/scripts/*.sh clover-for-developers/scripts/*.sh tests/*.sh; do
             if [ ! -x "$f" ]; then
               echo "ERROR: $f is not executable"
               exit 1
@@ -294,8 +303,10 @@ jobs:
         run: bash tests/codex-managed-install.sh
       - name: Test Copilot packaging and launcher
         run: bash tests/copilot-support.sh
+      - name: Test Droid packaging and launcher
+        run: bash tests/droid-support.sh
 
       - name: Shellcheck
         run: |
           sudo apt-get install -y shellcheck > /dev/null 2>&1
-          shellcheck claude/scripts/*.sh cursor/scripts/*.sh codex/scripts/*.sh codex/managed/*.sh copilot/scripts/*.sh clover-for-security-teams/scripts/*.sh clover-for-developers/scripts/*.sh tests/*.sh || true
+          shellcheck claude/scripts/*.sh cursor/scripts/*.sh codex/scripts/*.sh codex/managed/*.sh copilot/scripts/*.sh droid/scripts/*.sh clover-for-security-teams/scripts/*.sh clover-for-developers/scripts/*.sh tests/*.sh || true

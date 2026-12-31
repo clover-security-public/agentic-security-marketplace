@@ -63,6 +63,12 @@
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/codex/scripts/run-hook.sh\" codex-log-edited-files",
             "shell": "bash",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/codex/scripts/run-hook.sh\" codex-review-shell-markdown",
+            "shell": "bash",
+            "timeout": 300
           }
         ]
       }

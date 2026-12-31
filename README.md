@@ -82,7 +82,8 @@ that has already updated itself keeps that version until the plugin catches up.
 To turn updates off for one agent only, use its own variable instead:
 `CLOVER_CLAUDE_SELF_UPDATE`, `CLOVER_CODEX_SELF_UPDATE`,
 `CLOVER_CURSOR_SELF_UPDATE`, `CLOVER_COPILOT_SELF_UPDATE`,
-`CLOVER_DEVIN_SELF_UPDATE` or `CLOVER_KIRO_SELF_UPDATE`. When both are set, the
+`CLOVER_DEVIN_SELF_UPDATE`, `CLOVER_DROID_SELF_UPDATE` or
+`CLOVER_KIRO_SELF_UPDATE`. When both are set, the
 agent's own variable wins. The MCP plugins (`clover-for-security-teams`,
 `clover-for-developers`) follow the variable of the agent they run in. Codex
 installs managed through MDM never update themselves.
